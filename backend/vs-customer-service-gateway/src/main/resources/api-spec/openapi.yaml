@@ -1,0 +1,690 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu Customer Service Gateway API
+  version: 0.1.0
+  description: |
+    AI chatbot, escalation workflows, ticket management, FAQ, and feedback.
+    Owns: VSChatConversationsTbl, VSSupportTicketsTbl, VSFAQTbl, VSAgentSessionsTbl.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8106
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/support
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/support
+    description: Production
+tags:
+  - name: Chat
+    description: AI chatbot conversation flow
+  - name: Tickets
+    description: Support ticket lifecycle
+  - name: FAQ
+    description: Searchable FAQ knowledge base
+  - name: Feedback
+    description: Post-resolution feedback
+security:
+  - bearerAuth: []
+paths:
+  /support/chat:
+    post:
+      operationId: sendChatMessage
+      tags: [Chat]
+      summary: Send a message to the chatbot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatMessageRequest'
+      responses:
+        '200':
+          description: Bot reply (or escalation indicator)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ChatMessageResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /support/chat/{conversationId}:
+    parameters:
+      - name: conversationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getConversationHistory
+      tags: [Chat]
+      summary: Fetch conversation history
+      responses:
+        '200':
+          description: Conversation history
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /support/escalate:
+    post:
+      operationId: escalateToHumanAgent
+      tags: [Chat]
+      summary: Escalate a chat conversation to a human agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscalationRequest'
+      responses:
+        '202':
+          description: Escalation queued; ticket created and assigned
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /support/tickets:
+    get:
+      operationId: listMyTickets
+      tags: [Tickets]
+      summary: List user's support tickets
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/TicketStatus'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Ticket page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/TicketPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createTicket
+      tags: [Tickets]
+      summary: Create a new support ticket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketCreateRequest'
+      responses:
+        '201':
+          description: Ticket created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /support/tickets/{ticketId}:
+    parameters:
+      - name: ticketId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateTicket
+      tags: [Tickets]
+      summary: Update a ticket (status changes, agent notes)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketUpdateRequest'
+      responses:
+        '200':
+          description: Ticket updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /support/faq:
+    get:
+      operationId: getFaq
+      tags: [FAQ]
+      summary: Fetch FAQ entries (optionally filtered)
+      security: []
+      parameters:
+        - name: category
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: FAQ entries
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/FaqPage'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /support/feedback:
+    post:
+      operationId: submitFeedback
+      tags: [Feedback]
+      summary: Submit feedback on a support experience
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackRequest'
+      responses:
+        '201':
+          description: Feedback recorded
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Feedback'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: TICKET_NOT_FOUND
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        rejectedValue: {}
+        message:
+          type: string
+
+    Sender:
+      type: string
+      enum: [USER, BOT, AGENT, SYSTEM]
+
+    TicketStatus:
+      type: string
+      enum: [OPEN, IN_PROGRESS, AWAITING_USER, RESOLVED, CLOSED, REOPENED]
+
+    TicketPriority:
+      type: string
+      enum: [LOW, NORMAL, HIGH, URGENT]
+
+    IssueType:
+      type: string
+      enum: [PAYMENT, KYC, PROPERTY_LISTING, FRAUD_REPORT, ACCOUNT, GENERAL_INQUIRY, OTHER]
+
+    Sentiment:
+      type: string
+      enum: [POSITIVE, NEUTRAL, NEGATIVE]
+
+    ChatMessageRequest:
+      type: object
+      required: [userId, message]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+          description: Existing conversation; omit to start a new one
+        message:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        locale:
+          type: string
+          default: en-IN
+
+    ChatMessageResponse:
+      type: object
+      required: [conversationId, reply, sender, timestamp]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        reply:
+          type: string
+        sender:
+          $ref: '#/components/schemas/Sender'
+        intent:
+          type: string
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        sentiment:
+          $ref: '#/components/schemas/Sentiment'
+        suggestedActions:
+          type: array
+          items:
+            type: string
+        escalationOffered:
+          type: boolean
+        timestamp:
+          type: string
+          format: date-time
+
+    Conversation:
+      type: object
+      required: [conversationId, userId, messages, startedAt]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        ticketId:
+          type: string
+          format: uuid
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+        sentiment:
+          $ref: '#/components/schemas/Sentiment'
+        startedAt:
+          type: string
+          format: date-time
+        lastMessageAt:
+          type: string
+          format: date-time
+        closedAt:
+          type: string
+          format: date-time
+
+    ChatMessage:
+      type: object
+      required: [messageId, sender, content, timestamp]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        sender:
+          $ref: '#/components/schemas/Sender'
+        content:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        intent:
+          type: string
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+
+    EscalationRequest:
+      type: object
+      required: [conversationId, reason]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 1000
+        priority:
+          $ref: '#/components/schemas/TicketPriority'
+
+    TicketCreateRequest:
+      type: object
+      required: [issueType, subject, description]
+      properties:
+        issueType:
+          $ref: '#/components/schemas/IssueType'
+        subject:
+          type: string
+          minLength: 5
+          maxLength: 200
+        description:
+          type: string
+          minLength: 10
+          maxLength: 4000
+        priority:
+          $ref: '#/components/schemas/TicketPriority'
+        attachments:
+          type: array
+          items:
+            type: string
+            format: uri
+
+    TicketUpdateRequest:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/TicketStatus'
+        priority:
+          $ref: '#/components/schemas/TicketPriority'
+        assignedAgentId:
+          type: string
+          format: uuid
+        agentNote:
+          type: string
+          maxLength: 4000
+
+    Ticket:
+      type: object
+      required: [ticketId, userId, issueType, subject, status, priority, createdAt]
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        issueType:
+          $ref: '#/components/schemas/IssueType'
+        subject:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: '#/components/schemas/TicketStatus'
+        priority:
+          $ref: '#/components/schemas/TicketPriority'
+        assignedAgentId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+
+    TicketPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ticket'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    FaqEntry:
+      type: object
+      required: [faqId, category, question, answer]
+      properties:
+        faqId:
+          type: string
+          format: uuid
+        category:
+          type: string
+        question:
+          type: string
+        answer:
+          type: string
+        keywords:
+          type: array
+          items:
+            type: string
+        helpfulCount:
+          type: integer
+          minimum: 0
+        unhelpfulCount:
+          type: integer
+          minimum: 0
+        updatedAt:
+          type: string
+          format: date-time
+
+    FaqPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/FaqEntry'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    FeedbackRequest:
+      type: object
+      required: [ticketId, rating]
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 2000
+
+    Feedback:
+      type: object
+      required: [feedbackId, ticketId, rating, submittedAt]
+      properties:
+        feedbackId:
+          type: string
+          format: uuid
+        ticketId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+        submittedAt:
+          type: string
+          format: date-time

@@ -1,0 +1,787 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu User Gateway API
+  version: 0.1.0
+  description: |
+    User identity, profiles, subscriptions, devices, KYC, and preferences.
+    Owns: VSUsersTbl, VSUserProfilesTbl, VSUserSubscriptionsTbl, VSUserDevicesTbl,
+    VSUserKYCDataTbl, VSUserPreferencesTbl.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8101
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/user
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/user
+    description: Production
+tags:
+  - name: Users
+    description: User registration, lookup, profile management
+  - name: KYC
+    description: Know-Your-Customer document upload and verification
+  - name: Subscriptions
+    description: Subscription tier (Free/Premium/Pro) management
+  - name: Devices
+    description: Device registration for push notifications and risk scoring
+  - name: Preferences
+    description: User preferences, saved searches, alerts
+security:
+  - bearerAuth: []
+paths:
+  /users/register:
+    post:
+      operationId: registerUser
+      tags: [Users]
+      summary: Register a new user account
+      description: Creates a new user. Public endpoint; no JWT required.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegistrationRequest'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/search:
+    get:
+      operationId: searchUsers
+      tags: [Users]
+      summary: Search users by name, email, or phone
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Free-text query (matches name, email, phone)
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 100
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/UserSearchPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserIdPath'
+    get:
+      operationId: getUserById
+      tags: [Users]
+      summary: Fetch user profile
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      operationId: updateUserProfile
+      tags: [Users]
+      summary: Update user profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserProfileUpdateRequest'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{userId}/kyc:
+    parameters:
+      - $ref: '#/components/parameters/UserIdPath'
+    post:
+      operationId: uploadKycDocuments
+      tags: [KYC]
+      summary: Upload KYC documents for verification
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/KycUploadRequest'
+      responses:
+        '202':
+          description: Documents accepted; verification asynchronous
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/KycStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{userId}/subscriptions:
+    parameters:
+      - $ref: '#/components/parameters/UserIdPath'
+    get:
+      operationId: listUserSubscriptions
+      tags: [Subscriptions]
+      summary: Fetch active subscriptions for user
+      responses:
+        '200':
+          description: Subscription list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Subscription'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{userId}/subscription:
+    parameters:
+      - $ref: '#/components/parameters/UserIdPath'
+    post:
+      operationId: createOrUpgradeSubscription
+      tags: [Subscriptions]
+      summary: Create new subscription or upgrade tier
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionRequest'
+      responses:
+        '201':
+          description: Subscription created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Subscription'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{userId}/devices:
+    parameters:
+      - $ref: '#/components/parameters/UserIdPath'
+    post:
+      operationId: registerDevice
+      tags: [Devices]
+      summary: Register a new device (iOS/Android) for the user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistrationRequest'
+      responses:
+        '201':
+          description: Device registered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Device'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{userId}/devices/{deviceId}:
+    parameters:
+      - $ref: '#/components/parameters/UserIdPath'
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: deregisterDevice
+      tags: [Devices]
+      summary: Deregister a device
+      responses:
+        '204':
+          description: Device deregistered (no content)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{userId}/preferences:
+    parameters:
+      - $ref: '#/components/parameters/UserIdPath'
+    post:
+      operationId: saveUserPreferences
+      tags: [Preferences]
+      summary: Save user preferences (saved properties, search alerts, notifications)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPreferencesRequest'
+      responses:
+        '200':
+          description: Preferences saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/UserPreferences'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    UserIdPath:
+      name: userId
+      in: path
+      required: true
+      description: User UUID
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Conflict:
+      description: Resource conflict (e.g., duplicate email)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: USER_NOT_FOUND
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          example: email
+        rejectedValue:
+          description: The value supplied that failed validation
+        message:
+          type: string
+
+    UserRegistrationRequest:
+      type: object
+      required: [email, phone, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        phone:
+          type: string
+          pattern: '^\+?[1-9][0-9]{7,14}$'
+          description: E.164 phone number
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+        firstName:
+          type: string
+          maxLength: 100
+        lastName:
+          type: string
+          maxLength: 100
+        userType:
+          $ref: '#/components/schemas/UserType'
+
+    UserProfileUpdateRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+          maxLength: 100
+        lastName:
+          type: string
+          maxLength: 100
+        bio:
+          type: string
+          maxLength: 1000
+        avatarUrl:
+          type: string
+          format: uri
+        addressLine1:
+          type: string
+          maxLength: 255
+        addressLine2:
+          type: string
+          maxLength: 255
+        city:
+          type: string
+          maxLength: 100
+        state:
+          type: string
+          maxLength: 100
+        pincode:
+          type: string
+          pattern: '^[1-9][0-9]{5}$'
+
+    User:
+      type: object
+      required: [userId, email, phone, userType, status, createdAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        bio:
+          type: string
+        avatarUrl:
+          type: string
+          format: uri
+        userType:
+          $ref: '#/components/schemas/UserType'
+        kycStatus:
+          $ref: '#/components/schemas/KycStatusEnum'
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    UserType:
+      type: string
+      enum: [BUYER, SELLER, AGENT, BUILDER, ADMIN]
+
+    UserStatus:
+      type: string
+      enum: [ACTIVE, BANNED, SUSPENDED, PENDING_VERIFICATION]
+
+    KycStatusEnum:
+      type: string
+      enum: [NOT_STARTED, PENDING, IN_REVIEW, VERIFIED, REJECTED, EXPIRED]
+
+    UserSearchPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    KycUploadRequest:
+      type: object
+      required: [documentType, document]
+      properties:
+        documentType:
+          type: string
+          enum: [AADHAAR, PAN, PASSPORT, DRIVING_LICENSE, VOTER_ID]
+        document:
+          type: string
+          format: binary
+        documentNumber:
+          type: string
+          maxLength: 50
+
+    KycStatus:
+      type: object
+      required: [userId, status, updatedAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/KycStatusEnum'
+        documentType:
+          type: string
+        verifiedAt:
+          type: string
+          format: date-time
+        expiryDate:
+          type: string
+          format: date
+        rejectionReason:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+
+    Subscription:
+      type: object
+      required: [subscriptionId, userId, tier, status, startDate]
+      properties:
+        subscriptionId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        tier:
+          $ref: '#/components/schemas/SubscriptionTier'
+        status:
+          type: string
+          enum: [ACTIVE, CANCELLED, EXPIRED, PAST_DUE, TRIALING]
+        billingCycle:
+          type: string
+          enum: [MONTHLY, ANNUAL]
+        startDate:
+          type: string
+          format: date
+        renewalDate:
+          type: string
+          format: date
+        amount:
+          type: number
+          format: double
+          minimum: 0
+        currency:
+          type: string
+          default: INR
+        razorpaySubscriptionId:
+          type: string
+
+    SubscriptionTier:
+      type: string
+      enum: [FREE, PREMIUM, PRO]
+
+    SubscriptionRequest:
+      type: object
+      required: [tier, billingCycle]
+      properties:
+        tier:
+          $ref: '#/components/schemas/SubscriptionTier'
+        billingCycle:
+          type: string
+          enum: [MONTHLY, ANNUAL]
+        couponCode:
+          type: string
+          maxLength: 50
+
+    DeviceRegistrationRequest:
+      type: object
+      required: [deviceToken, platform, deviceId]
+      properties:
+        deviceId:
+          type: string
+          maxLength: 128
+          description: Unique device identifier (iOS UUID or Android adv ID)
+        deviceToken:
+          type: string
+          maxLength: 512
+          description: FCM/APNS push token
+        platform:
+          type: string
+          enum: [IOS, ANDROID, WEB]
+        appVersion:
+          type: string
+          maxLength: 32
+        osVersion:
+          type: string
+          maxLength: 32
+        deviceModel:
+          type: string
+          maxLength: 100
+
+    Device:
+      type: object
+      required: [id, userId, deviceId, platform, registeredAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        deviceId:
+          type: string
+        platform:
+          type: string
+          enum: [IOS, ANDROID, WEB]
+        appVersion:
+          type: string
+        osVersion:
+          type: string
+        deviceModel:
+          type: string
+        lastLoginAt:
+          type: string
+          format: date-time
+        registeredAt:
+          type: string
+          format: date-time
+
+    UserPreferencesRequest:
+      type: object
+      properties:
+        savedPropertyIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 1000
+        searchAlerts:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchAlert'
+        notificationSettings:
+          $ref: '#/components/schemas/NotificationSettings'
+
+    UserPreferences:
+      type: object
+      required: [userId, updatedAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        savedPropertyIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        searchAlerts:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchAlert'
+        notificationSettings:
+          $ref: '#/components/schemas/NotificationSettings'
+        updatedAt:
+          type: string
+          format: date-time
+
+    SearchAlert:
+      type: object
+      required: [name, criteria, frequency]
+      properties:
+        alertId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 100
+        criteria:
+          type: object
+          description: Free-form search criteria object (city, priceMin, etc.)
+          additionalProperties: true
+        frequency:
+          type: string
+          enum: [DAILY, WEEKLY, INSTANT]
+        active:
+          type: boolean
+          default: true
+
+    NotificationSettings:
+      type: object
+      properties:
+        emailEnabled:
+          type: boolean
+          default: true
+        pushEnabled:
+          type: boolean
+          default: true
+        smsEnabled:
+          type: boolean
+          default: false
+        marketingEnabled:
+          type: boolean
+          default: false

@@ -1,0 +1,618 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu Admin Reporting Gateway API
+  version: 0.1.0
+  description: |
+    Analytics and reporting service: executive dashboards, revenue
+    breakdowns, property analytics, builder rankings, and PII-redacted
+    data exports. Restricted to authorized analysts and directors.
+    Owns: VSReportingMetricsTbl, VSBuilderPerformanceTbl, VSDataExportsTbl.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8109
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/reporting
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/reporting
+    description: Production
+tags:
+  - name: Dashboard
+    description: Executive dashboard
+  - name: Revenue
+    description: Revenue breakdowns
+  - name: Properties
+    description: Property listing analytics
+  - name: Builders
+    description: Builder rankings
+  - name: Exports
+    description: Data exports (PII-redacted)
+  - name: CustomReports
+    description: Ad-hoc/custom reports
+security:
+  - bearerAuth: []
+paths:
+  /reporting/dashboard:
+    get:
+      operationId: getExecutiveDashboard
+      tags: [Dashboard]
+      summary: Executive dashboard (revenue, listings, users, engagement)
+      parameters:
+        - name: window
+          in: query
+          schema:
+            type: string
+            enum: [LAST_7D, LAST_30D, LAST_90D, YTD, ALL_TIME]
+            default: LAST_30D
+      responses:
+        '200':
+          description: Dashboard payload
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ExecutiveDashboard'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reporting/revenue:
+    get:
+      operationId: getRevenueBreakdown
+      tags: [Revenue]
+      summary: Revenue breakdown by source (subscriptions, ads, other)
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            enum: [DAILY, WEEKLY, MONTHLY]
+            default: DAILY
+      responses:
+        '200':
+          description: Revenue breakdown
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/RevenueReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reporting/properties:
+    get:
+      operationId: getPropertyAnalytics
+      tags: [Properties]
+      summary: Property listing analytics (new, sold, pending, etc.)
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: city
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Property analytics
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PropertyAnalytics'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reporting/builder-rankings:
+    get:
+      operationId: getBuilderRankings
+      tags: [Builders]
+      summary: Builder performance rankings (complaints, ratings, avg sell time)
+      parameters:
+        - name: city
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: minListings
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 5
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Builder rankings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/BuilderPerformance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reporting/export:
+    get:
+      operationId: exportData
+      tags: [Exports]
+      summary: Export data (CSV, JSON) for external analysis (PII auto-redacted)
+      parameters:
+        - name: dataset
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [USERS, PROPERTIES, PAYMENTS, REVIEWS, TICKETS]
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [CSV, JSON, PARQUET]
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '202':
+          description: Export queued; URL returned once ready
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/DataExport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reporting/custom-report:
+    post:
+      operationId: generateCustomReport
+      tags: [CustomReports]
+      summary: Generate a custom report from filters
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomReportRequest'
+      responses:
+        '202':
+          description: Report queued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/CustomReport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        rejectedValue: {}
+        message:
+          type: string
+
+    ExecutiveDashboard:
+      type: object
+      required: [window, totalRevenue, totalUsers, totalListings, generatedAt]
+      properties:
+        window:
+          type: string
+        totalRevenue:
+          type: number
+          format: double
+        currency:
+          type: string
+          default: INR
+        revenueGrowthPct:
+          type: number
+          format: double
+        totalUsers:
+          type: integer
+          minimum: 0
+        userGrowthPct:
+          type: number
+          format: double
+        totalListings:
+          type: integer
+          minimum: 0
+        activeSubscriptions:
+          type: integer
+          minimum: 0
+        avgEngagementMinutes:
+          type: number
+          format: double
+        topCities:
+          type: array
+          items:
+            $ref: '#/components/schemas/CityMetric'
+        generatedAt:
+          type: string
+          format: date-time
+
+    CityMetric:
+      type: object
+      required: [city, listings, users]
+      properties:
+        city:
+          type: string
+        listings:
+          type: integer
+          minimum: 0
+        users:
+          type: integer
+          minimum: 0
+        revenue:
+          type: number
+          format: double
+
+    RevenueReport:
+      type: object
+      required: [from, to, granularity, total]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        granularity:
+          type: string
+        total:
+          type: number
+          format: double
+        currency:
+          type: string
+          default: INR
+        bySource:
+          type: object
+          required: [subscription, advertising, other]
+          properties:
+            subscription:
+              type: number
+              format: double
+            advertising:
+              type: number
+              format: double
+            other:
+              type: number
+              format: double
+        timeSeries:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevenuePoint'
+
+    RevenuePoint:
+      type: object
+      required: [date, amount]
+      properties:
+        date:
+          type: string
+          format: date
+        amount:
+          type: number
+          format: double
+        source:
+          type: string
+
+    PropertyAnalytics:
+      type: object
+      required: [from, to, totalListings]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        totalListings:
+          type: integer
+          minimum: 0
+        newListings:
+          type: integer
+          minimum: 0
+        soldListings:
+          type: integer
+          minimum: 0
+        pendingListings:
+          type: integer
+          minimum: 0
+        delistedListings:
+          type: integer
+          minimum: 0
+        avgDaysOnMarket:
+          type: number
+          format: double
+        byPropertyType:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+        byCity:
+          type: array
+          items:
+            $ref: '#/components/schemas/CityMetric'
+
+    BuilderPerformance:
+      type: object
+      required: [builderId, name, listings, soldCount, overallStar]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+        builderId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        listings:
+          type: integer
+          minimum: 0
+        soldCount:
+          type: integer
+          minimum: 0
+        avgDaysToSell:
+          type: number
+          format: double
+        complaintCount:
+          type: integer
+          minimum: 0
+        overallStar:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        reviewCount:
+          type: integer
+          minimum: 0
+        cities:
+          type: array
+          items:
+            type: string
+
+    DataExport:
+      type: object
+      required: [exportId, dataset, format, status, requestedAt]
+      properties:
+        exportId:
+          type: string
+          format: uuid
+        dataset:
+          type: string
+        format:
+          type: string
+        status:
+          type: string
+          enum: [QUEUED, IN_PROGRESS, READY, FAILED, EXPIRED]
+        downloadUrl:
+          type: string
+          format: uri
+          description: Pre-signed URL (expires after 24h); populated when status=READY
+        rowCount:
+          type: integer
+          minimum: 0
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 0
+        requestedBy:
+          type: string
+          format: uuid
+        requestedAt:
+          type: string
+          format: date-time
+        readyAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        piiRedacted:
+          type: boolean
+          default: true
+
+    CustomReportRequest:
+      type: object
+      required: [name, dataset, filters]
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 200
+        dataset:
+          type: string
+          enum: [USERS, PROPERTIES, PAYMENTS, REVIEWS, TICKETS]
+        filters:
+          type: object
+          additionalProperties: true
+        groupBy:
+          type: array
+          items:
+            type: string
+        metrics:
+          type: array
+          items:
+            type: string
+            example: count
+        format:
+          type: string
+          enum: [JSON, CSV]
+          default: JSON
+
+    CustomReport:
+      type: object
+      required: [reportId, status, requestedAt]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [QUEUED, IN_PROGRESS, READY, FAILED]
+        downloadUrl:
+          type: string
+          format: uri
+        requestedAt:
+          type: string
+          format: date-time
+        readyAt:
+          type: string
+          format: date-time
+        rowCount:
+          type: integer
+          minimum: 0

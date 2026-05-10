@@ -1,0 +1,817 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu Property Gateway API
+  version: 0.1.0
+  description: |
+    Property listing lifecycle: search, fetch, create, update, RERA validation,
+    geo-fence search, document/media access, and bulk import.
+    Owns: VSPropertySearchDataTbl, VSPropertyBuilderDetailsTbl,
+    VSPropertyRiskDetailsTbl, VSPropertyDocumentsTbl, VSPropertyAmenitiesTbl,
+    VSPropertyHistoryTbl, VSRERAValidationStatusTbl.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8103
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/property
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/property
+    description: Production
+tags:
+  - name: Properties
+    description: Listing CRUD and search
+  - name: RERA
+    description: RERA registration and compliance
+  - name: Geo
+    description: Nearby/geo-fence search
+  - name: Documents
+    description: Property photos, floor plans, 3D tours, documents
+  - name: BulkOps
+    description: Bulk import operations for agents/builders
+security:
+  - bearerAuth: []
+paths:
+  /properties/search:
+    get:
+      operationId: searchProperties
+      tags: [Properties]
+      summary: Full-text and faceted search across listings
+      description: |
+        Returns paginated property results with optional filtering. Search
+        backed by Elasticsearch / OpenSearch full-text index.
+      security: []
+      parameters:
+        - name: q
+          in: query
+          description: Full-text query (matches title, description, address, locality)
+          schema:
+            type: string
+            maxLength: 200
+        - name: city
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: state
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: priceMin
+          in: query
+          schema:
+            type: number
+            format: double
+            minimum: 0
+        - name: priceMax
+          in: query
+          schema:
+            type: number
+            format: double
+            minimum: 0
+        - name: bedroomsMin
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 20
+        - name: bedroomsMax
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 20
+        - name: propertyType
+          in: query
+          schema:
+            $ref: '#/components/schemas/PropertyType'
+        - name: reraVerified
+          in: query
+          schema:
+            type: boolean
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: sort
+          in: query
+          description: Sort criteria; format `field,asc|desc`. Repeat for multi-sort.
+          schema:
+            type: array
+            items:
+              type: string
+              example: price,asc
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PropertySearchPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /properties:
+    post:
+      operationId: createProperty
+      tags: [Properties]
+      summary: Create a manual listing (sellers, agents, builders)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PropertyCreateRequest'
+      responses:
+        '201':
+          description: Property created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Property'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /properties/nearby:
+    get:
+      operationId: searchNearbyProperties
+      tags: [Geo]
+      summary: Geo-fence (radius) search around a coordinate
+      security: []
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
+        - name: radiusKm
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: 0.1
+            maximum: 50
+            default: 5
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Nearby properties
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PropertySearchPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /properties/bulk-import:
+    post:
+      operationId: bulkImportProperties
+      tags: [BulkOps]
+      summary: Batch import listings from agents/builders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkImportRequest'
+      responses:
+        '202':
+          description: Import accepted; processed asynchronously
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/BulkImportJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /properties/{propertyId}:
+    parameters:
+      - $ref: '#/components/parameters/PropertyIdPath'
+    get:
+      operationId: getPropertyById
+      tags: [Properties]
+      summary: Fetch full property details
+      security: []
+      responses:
+        '200':
+          description: Property found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Property'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      operationId: updateProperty
+      tags: [Properties]
+      summary: Update property details
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PropertyUpdateRequest'
+      responses:
+        '200':
+          description: Property updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Property'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteProperty
+      tags: [Properties]
+      summary: De-list a property
+      responses:
+        '204':
+          description: Delisted (no content)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /properties/{propertyId}/rera:
+    parameters:
+      - $ref: '#/components/parameters/PropertyIdPath'
+    get:
+      operationId: getReraStatus
+      tags: [RERA]
+      summary: Fetch current RERA compliance status
+      security: []
+      responses:
+        '200':
+          description: RERA status
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ReraStatus'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /properties/{propertyId}/verify:
+    parameters:
+      - $ref: '#/components/parameters/PropertyIdPath'
+    post:
+      operationId: initiateReraVerification
+      tags: [RERA]
+      summary: Initiate RERA / IGR verification (async)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationRequest'
+      responses:
+        '202':
+          description: Verification dispatched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ReraStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /properties/{propertyId}/document:
+    parameters:
+      - $ref: '#/components/parameters/PropertyIdPath'
+    get:
+      operationId: getPropertyDocuments
+      tags: [Documents]
+      summary: Fetch all documents (photos, floor plans, 3D tour links) for a property
+      security: []
+      responses:
+        '200':
+          description: Document list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/PropertyDocument'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PropertyIdPath:
+      name: propertyId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: PROPERTY_NOT_FOUND
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        rejectedValue:
+          description: The value supplied that failed validation
+        message:
+          type: string
+
+    PropertyType:
+      type: string
+      enum: [APARTMENT, VILLA, INDEPENDENT_HOUSE, PLOT, COMMERCIAL_OFFICE, COMMERCIAL_SHOP, AGRICULTURAL_LAND, WAREHOUSE]
+
+    PropertyStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, UNDER_CONTRACT, SOLD, DELISTED, FLAGGED]
+
+    ListingPurpose:
+      type: string
+      enum: [SALE, RENT, LEASE]
+
+    Address:
+      type: object
+      required: [city, state, country, pincode]
+      properties:
+        line1:
+          type: string
+          maxLength: 255
+        line2:
+          type: string
+          maxLength: 255
+        locality:
+          type: string
+          maxLength: 100
+        city:
+          type: string
+          maxLength: 100
+        state:
+          type: string
+          maxLength: 100
+        country:
+          type: string
+          maxLength: 100
+          default: India
+        pincode:
+          type: string
+          pattern: '^[1-9][0-9]{5}$'
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+
+    PropertyCreateRequest:
+      type: object
+      required: [title, propertyType, listingPurpose, price, bedrooms, areaSqft, address]
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+        propertyType:
+          $ref: '#/components/schemas/PropertyType'
+        listingPurpose:
+          $ref: '#/components/schemas/ListingPurpose'
+        price:
+          type: number
+          format: double
+          minimum: 0
+        currency:
+          type: string
+          default: INR
+        bedrooms:
+          type: integer
+          minimum: 0
+          maximum: 20
+        bathrooms:
+          type: integer
+          minimum: 0
+          maximum: 20
+        areaSqft:
+          type: number
+          format: double
+          minimum: 0
+        amenities:
+          type: array
+          items:
+            type: string
+        address:
+          $ref: '#/components/schemas/Address'
+        builderId:
+          type: string
+          format: uuid
+        reraId:
+          type: string
+          maxLength: 100
+
+    PropertyUpdateRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+        price:
+          type: number
+          format: double
+          minimum: 0
+        bedrooms:
+          type: integer
+          minimum: 0
+          maximum: 20
+        bathrooms:
+          type: integer
+          minimum: 0
+          maximum: 20
+        areaSqft:
+          type: number
+          format: double
+          minimum: 0
+        amenities:
+          type: array
+          items:
+            type: string
+        status:
+          $ref: '#/components/schemas/PropertyStatus'
+
+    Property:
+      type: object
+      required: [propertyId, title, propertyType, listingPurpose, price, bedrooms, address, status, createdAt]
+      properties:
+        propertyId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        propertyType:
+          $ref: '#/components/schemas/PropertyType'
+        listingPurpose:
+          $ref: '#/components/schemas/ListingPurpose'
+        price:
+          type: number
+          format: double
+        currency:
+          type: string
+        bedrooms:
+          type: integer
+        bathrooms:
+          type: integer
+        areaSqft:
+          type: number
+          format: double
+        amenities:
+          type: array
+          items:
+            type: string
+        address:
+          $ref: '#/components/schemas/Address'
+        builder:
+          $ref: '#/components/schemas/BuilderRef'
+        rera:
+          $ref: '#/components/schemas/ReraStatus'
+        ownerUserId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/PropertyStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    BuilderRef:
+      type: object
+      required: [builderId, name]
+      properties:
+        builderId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        rating:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        verified:
+          type: boolean
+
+    PropertySearchPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Property'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+        facets:
+          type: object
+          description: Aggregated facet counts (city, propertyType, priceBucket)
+          additionalProperties: true
+
+    ReraStatus:
+      type: object
+      required: [propertyId, status, lastCheckedAt]
+      properties:
+        propertyId:
+          type: string
+          format: uuid
+        reraId:
+          type: string
+        state:
+          type: string
+        status:
+          type: string
+          enum: [REGISTERED, PENDING, NOT_REGISTERED, EXPIRED, NON_COMPLIANT, UNKNOWN]
+        registrationDate:
+          type: string
+          format: date
+        expiryDate:
+          type: string
+          format: date
+        complianceNotes:
+          type: string
+        lastCheckedAt:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [SUREPASS, MANUAL, IGR, PORTAL_SCRAPE]
+
+    VerificationRequest:
+      type: object
+      properties:
+        force:
+          type: boolean
+          default: false
+          description: Force fresh verification, bypassing cache
+
+    PropertyDocument:
+      type: object
+      required: [documentId, type, url]
+      properties:
+        documentId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [PHOTO, FLOOR_PLAN, BROCHURE, LEGAL_DOCUMENT, VIDEO, TOUR_3D]
+        title:
+          type: string
+        url:
+          type: string
+          format: uri
+        contentType:
+          type: string
+          example: image/jpeg
+        sizeBytes:
+          type: integer
+          format: int64
+        uploadedAt:
+          type: string
+          format: date-time
+
+    BulkImportRequest:
+      type: object
+      required: [source, listings]
+      properties:
+        source:
+          type: string
+          enum: [AGENT_UPLOAD, BUILDER_FEED, SCRAPER, CSV]
+        sourceRef:
+          type: string
+          maxLength: 256
+        listings:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/PropertyCreateRequest'
+
+    BulkImportJob:
+      type: object
+      required: [jobId, status, submittedAt]
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [QUEUED, IN_PROGRESS, COMPLETED, FAILED, PARTIAL]
+        totalRecords:
+          type: integer
+          minimum: 0
+        processedRecords:
+          type: integer
+          minimum: 0
+        errorCount:
+          type: integer
+          minimum: 0
+        submittedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time

@@ -1,0 +1,325 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu Property Fetcher Job API
+  version: 0.1.0
+  description: |
+    Background job that scrapes agent portals, polls RERA APIs, de-dupes
+    listings, and computes property risk scores. This API exposes ONLY
+    management endpoints (manual trigger, status, last-run summary). The
+    job's actual work is performed via Spring Batch on a 6-hour schedule
+    or on-demand. Restricted to ADMIN role.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8111
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/fetcher
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/fetcher
+    description: Production
+tags:
+  - name: Jobs
+    description: Manual job control and status reporting
+security:
+  - bearerAuth: []
+paths:
+  /jobs/trigger:
+    post:
+      operationId: triggerJob
+      tags: [Jobs]
+      summary: Manually trigger the property fetcher job (admin only)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobTriggerRequest'
+      responses:
+        '202':
+          description: Job queued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/JobExecution'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Job already in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /jobs/status:
+    get:
+      operationId: getJobStatus
+      tags: [Jobs]
+      summary: Current job execution status (running, idle, etc.)
+      responses:
+        '200':
+          description: Status snapshot
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/JobStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /jobs/last-run:
+    get:
+      operationId: getLastRunSummary
+      tags: [Jobs]
+      summary: Summary of the most recent completed run
+      responses:
+        '200':
+          description: Last run summary
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/LastRunSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No completed runs yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Forbidden:
+      description: Non-admin caller
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: JOB_ALREADY_RUNNING
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        rejectedValue: {}
+        message:
+          type: string
+
+    JobPhase:
+      type: string
+      enum: [COLLECTION, VALIDATION, ENRICHMENT, IDLE]
+
+    JobState:
+      type: string
+      enum: [IDLE, QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED]
+
+    SourceTarget:
+      type: string
+      enum: [PORTAL_99ACRES, PORTAL_MAGICBRICKS, RERA, IGR, ALL]
+
+    JobTriggerRequest:
+      type: object
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceTarget'
+          description: Subset of sources to scrape; defaults to ALL
+        sinceDate:
+          type: string
+          format: date
+          description: Only fetch listings updated after this date
+        dryRun:
+          type: boolean
+          default: false
+        triggeredBy:
+          type: string
+          format: uuid
+          description: Admin user ID for audit (server may also infer from JWT)
+
+    JobExecution:
+      type: object
+      required: [executionId, state, queuedAt]
+      properties:
+        executionId:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/JobState'
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceTarget'
+        triggeredBy:
+          type: string
+          format: uuid
+        queuedAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+
+    JobStatus:
+      type: object
+      required: [state, lastTriggeredAt]
+      properties:
+        state:
+          $ref: '#/components/schemas/JobState'
+        currentPhase:
+          $ref: '#/components/schemas/JobPhase'
+        currentExecutionId:
+          type: string
+          format: uuid
+        progressPct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        recordsProcessed:
+          type: integer
+          minimum: 0
+        recordsTotal:
+          type: integer
+          minimum: 0
+        startedAt:
+          type: string
+          format: date-time
+        lastTriggeredAt:
+          type: string
+          format: date-time
+        nextScheduledAt:
+          type: string
+          format: date-time
+
+    LastRunSummary:
+      type: object
+      required: [executionId, state, startedAt, finishedAt]
+      properties:
+        executionId:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/JobState'
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        durationSeconds:
+          type: integer
+          minimum: 0
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceTarget'
+        listingsCollected:
+          type: integer
+          minimum: 0
+        listingsValidated:
+          type: integer
+          minimum: 0
+        listingsEnriched:
+          type: integer
+          minimum: 0
+        duplicatesDetected:
+          type: integer
+          minimum: 0
+        errors:
+          type: integer
+          minimum: 0
+        errorSamples:
+          type: array
+          items:
+            type: string
+        triggeredBy:
+          type: string
+          format: uuid

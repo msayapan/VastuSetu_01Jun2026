@@ -1,0 +1,600 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu Reward Gateway API
+  version: 0.1.0
+  description: |
+    5-star trust model: builder/service-provider reviews across 5 dimensions
+    (Building Quality, Service, Location, Price Value, Transparency), trust
+    score aggregation, transaction verification, and dispute resolution.
+    Owns: VSRewardsTbl, VSCustomerRatingsTbl, VSStarCategoriesTbl, VSReviewDisputesTbl.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8107
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/reward
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/reward
+    description: Production
+tags:
+  - name: Reviews
+    description: Submit and fetch reviews
+  - name: Stars
+    description: Aggregate star ratings
+  - name: Disputes
+    description: Review disputes
+  - name: Leaderboard
+    description: Top-rated entities
+  - name: Verification
+    description: Transaction verification for reviews
+security:
+  - bearerAuth: []
+paths:
+  /rewards/review:
+    post:
+      operationId: submitReview
+      tags: [Reviews]
+      summary: Submit a 5-dimension review for a builder/service provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewRequest'
+      responses:
+        '201':
+          description: Review submitted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Review'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /rewards/leaderboard:
+    get:
+      operationId: getLeaderboard
+      tags: [Leaderboard]
+      summary: Top-rated builders and service providers
+      security: []
+      parameters:
+        - name: entityType
+          in: query
+          schema:
+            $ref: '#/components/schemas/EntityType'
+        - name: city
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/LeaderboardEntry'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /rewards/{entityId}/stars:
+    parameters:
+      - $ref: '#/components/parameters/EntityIdPath'
+    get:
+      operationId: getEntityStars
+      tags: [Stars]
+      summary: Fetch 5-dimension star breakdown and overall score for an entity
+      security: []
+      responses:
+        '200':
+          description: Stars breakdown
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/EntityStars'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /rewards/{entityId}/reviews:
+    parameters:
+      - $ref: '#/components/parameters/EntityIdPath'
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: verifiedOnly
+        in: query
+        schema:
+          type: boolean
+          default: true
+    get:
+      operationId: listEntityReviews
+      tags: [Reviews]
+      summary: Fetch all reviews for an entity
+      security: []
+      responses:
+        '200':
+          description: Review page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ReviewPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /rewards/{entityId}/dispute:
+    parameters:
+      - $ref: '#/components/parameters/EntityIdPath'
+    post:
+      operationId: disputeReview
+      tags: [Disputes]
+      summary: Dispute a review (claim defamatory, false, or spam)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisputeRequest'
+      responses:
+        '201':
+          description: Dispute filed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Dispute'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /rewards/{entityId}/verify-transaction:
+    parameters:
+      - $ref: '#/components/parameters/EntityIdPath'
+    post:
+      operationId: verifyTransaction
+      tags: [Verification]
+      summary: Verify the reviewing user actually transacted with the entity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransactionVerificationRequest'
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/TransactionVerificationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    EntityIdPath:
+      name: entityId
+      in: path
+      required: true
+      description: UUID of the rated entity (builder or service provider)
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: REVIEW_DUPLICATE
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        rejectedValue: {}
+        message:
+          type: string
+
+    EntityType:
+      type: string
+      enum: [BUILDER, AGENT, SERVICE_PROVIDER]
+
+    StarCategory:
+      type: string
+      enum: [BUILDING_QUALITY, SERVICE, LOCATION, PRICE_VALUE, TRANSPARENCY]
+
+    StarRatings:
+      type: object
+      required: [buildingQuality, service, location, priceValue, transparency]
+      properties:
+        buildingQuality:
+          type: integer
+          minimum: 1
+          maximum: 5
+        service:
+          type: integer
+          minimum: 1
+          maximum: 5
+        location:
+          type: integer
+          minimum: 1
+          maximum: 5
+        priceValue:
+          type: integer
+          minimum: 1
+          maximum: 5
+        transparency:
+          type: integer
+          minimum: 1
+          maximum: 5
+
+    StarAverages:
+      type: object
+      required: [buildingQuality, service, location, priceValue, transparency, overall]
+      properties:
+        buildingQuality:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        service:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        location:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        priceValue:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        transparency:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        overall:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+
+    ReviewRequest:
+      type: object
+      required: [entityId, entityType, ratings, reviewText]
+      properties:
+        entityId:
+          type: string
+          format: uuid
+        entityType:
+          $ref: '#/components/schemas/EntityType'
+        propertyId:
+          type: string
+          format: uuid
+          description: Property linked to this review (used for transaction verification)
+        ratings:
+          $ref: '#/components/schemas/StarRatings'
+        reviewText:
+          type: string
+          minLength: 20
+          maxLength: 4000
+        photoUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+          maxItems: 10
+
+    Review:
+      type: object
+      required: [reviewId, entityId, userId, ratings, reviewText, createdAt, verifiedTransaction]
+      properties:
+        reviewId:
+          type: string
+          format: uuid
+        entityId:
+          type: string
+          format: uuid
+        entityType:
+          $ref: '#/components/schemas/EntityType'
+        userId:
+          type: string
+          format: uuid
+        ratings:
+          $ref: '#/components/schemas/StarRatings'
+        overallStar:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        reviewText:
+          type: string
+        photoUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+        verifiedTransaction:
+          type: boolean
+        disputed:
+          type: boolean
+        hidden:
+          type: boolean
+          description: True if hidden pending dispute resolution
+        createdAt:
+          type: string
+          format: date-time
+
+    ReviewPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Review'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    EntityStars:
+      type: object
+      required: [entityId, entityType, averages, reviewCount, updatedAt]
+      properties:
+        entityId:
+          type: string
+          format: uuid
+        entityType:
+          $ref: '#/components/schemas/EntityType'
+        averages:
+          $ref: '#/components/schemas/StarAverages'
+        reviewCount:
+          type: integer
+          minimum: 0
+        verifiedReviewCount:
+          type: integer
+          minimum: 0
+        updatedAt:
+          type: string
+          format: date-time
+
+    LeaderboardEntry:
+      type: object
+      required: [entityId, entityType, name, overallStar, reviewCount, rank]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+        entityId:
+          type: string
+          format: uuid
+        entityType:
+          $ref: '#/components/schemas/EntityType'
+        name:
+          type: string
+        city:
+          type: string
+        overallStar:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        reviewCount:
+          type: integer
+          minimum: 0
+
+    DisputeRequest:
+      type: object
+      required: [reviewId, reason, description]
+      properties:
+        reviewId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          enum: [DEFAMATORY, FALSE_CLAIM, SPAM, OFF_TOPIC, OFFENSIVE_LANGUAGE, OTHER]
+        description:
+          type: string
+          minLength: 20
+          maxLength: 2000
+
+    Dispute:
+      type: object
+      required: [disputeId, reviewId, reason, status, filedAt]
+      properties:
+        disputeId:
+          type: string
+          format: uuid
+        reviewId:
+          type: string
+          format: uuid
+        filedByUserId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, UNDER_REVIEW, UPHELD, REJECTED, RESOLVED_REMOVED, RESOLVED_MODIFIED]
+        resolutionNotes:
+          type: string
+        filedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+
+    TransactionVerificationRequest:
+      type: object
+      required: [userId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        propertyId:
+          type: string
+          format: uuid
+        paymentOrderId:
+          type: string
+
+    TransactionVerificationResult:
+      type: object
+      required: [verified]
+      properties:
+        verified:
+          type: boolean
+        verifiedAt:
+          type: string
+          format: date-time
+        evidenceType:
+          type: string
+          enum: [PAYMENT_RECORD, KYC_CONTRACT, MANUAL_ADMIN, NONE]
+        notes:
+          type: string

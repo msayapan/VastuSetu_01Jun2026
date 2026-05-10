@@ -1,0 +1,725 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu Advertising Gateway API
+  version: 0.1.0
+  description: |
+    Sponsored listings, ad campaigns, bidding for search ranking, budget
+    alerts, and performance tracking.
+    Owns: VSAdCampaignsTbl, VSAdBidsTbl, VSAdPerformanceTbl, VSAdvertiserAccountTbl.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8110
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/ads
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/ads
+    description: Production
+tags:
+  - name: Campaigns
+    description: Ad campaign CRUD
+  - name: Bids
+    description: Bid placement
+  - name: Performance
+    description: Campaign performance metrics
+  - name: Budget
+    description: Budget alerts
+  - name: Slots
+    description: Ad placement availability
+security:
+  - bearerAuth: []
+paths:
+  /ads/campaign:
+    post:
+      operationId: createAdCampaign
+      tags: [Campaigns]
+      summary: Create a new ad campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignCreateRequest'
+      responses:
+        '201':
+          description: Campaign created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Campaign'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /ads/campaigns/{advertiserId}:
+    parameters:
+      - name: advertiserId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        schema:
+          $ref: '#/components/schemas/CampaignStatus'
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+    get:
+      operationId: listCampaignsForAdvertiser
+      tags: [Campaigns]
+      summary: List campaigns owned by an advertiser
+      responses:
+        '200':
+          description: Campaigns
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/CampaignPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /ads/campaigns/{campaignId}:
+    parameters:
+      - name: campaignId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateCampaign
+      tags: [Campaigns]
+      summary: Update campaign (budget, duration, targeting)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignUpdateRequest'
+      responses:
+        '200':
+          description: Campaign updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Campaign'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /ads/bid:
+    post:
+      operationId: placeOrUpdateBid
+      tags: [Bids]
+      summary: Place or update a bid for search-ranking auction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BidRequest'
+      responses:
+        '200':
+          description: Bid placed or updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Bid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /ads/performance:
+    get:
+      operationId: getCampaignPerformance
+      tags: [Performance]
+      summary: Campaign performance metrics (impressions, clicks, conversions)
+      parameters:
+        - name: campaignId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            enum: [HOURLY, DAILY, WEEKLY]
+            default: DAILY
+      responses:
+        '200':
+          description: Performance series
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/CampaignPerformance'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /ads/budget-alert:
+    post:
+      operationId: createBudgetAlert
+      tags: [Budget]
+      summary: Set a budget threshold alert for a campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetAlertRequest'
+      responses:
+        '201':
+          description: Alert created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/BudgetAlert'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /ads/available-slots:
+    get:
+      operationId: listAvailableAdSlots
+      tags: [Slots]
+      summary: View available ad placements (e.g. by city, search context)
+      parameters:
+        - name: city
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: placement
+          in: query
+          schema:
+            $ref: '#/components/schemas/PlacementType'
+      responses:
+        '200':
+          description: Available slots
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/AdSlot'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        rejectedValue: {}
+        message:
+          type: string
+
+    CampaignStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, PAUSED, COMPLETED, REJECTED, EXHAUSTED]
+
+    PlacementType:
+      type: string
+      enum: [SEARCH_TOP, SEARCH_INLINE, HOME_HERO, PROPERTY_DETAIL_SIDEBAR, EMAIL_DIGEST]
+
+    Targeting:
+      type: object
+      properties:
+        cities:
+          type: array
+          items:
+            type: string
+        states:
+          type: array
+          items:
+            type: string
+        propertyTypes:
+          type: array
+          items:
+            type: string
+        priceMin:
+          type: number
+          format: double
+        priceMax:
+          type: number
+          format: double
+        keywords:
+          type: array
+          items:
+            type: string
+
+    CampaignCreateRequest:
+      type: object
+      required: [advertiserId, name, dailyBudget, totalBudget, startDate, endDate]
+      properties:
+        advertiserId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 3
+          maxLength: 200
+        propertyIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        dailyBudget:
+          type: number
+          format: double
+          minimum: 1
+        totalBudget:
+          type: number
+          format: double
+          minimum: 1
+        currency:
+          type: string
+          default: INR
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        targeting:
+          $ref: '#/components/schemas/Targeting'
+        placement:
+          $ref: '#/components/schemas/PlacementType'
+
+    CampaignUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 200
+        dailyBudget:
+          type: number
+          format: double
+          minimum: 1
+        totalBudget:
+          type: number
+          format: double
+          minimum: 1
+        endDate:
+          type: string
+          format: date
+        targeting:
+          $ref: '#/components/schemas/Targeting'
+        status:
+          $ref: '#/components/schemas/CampaignStatus'
+
+    Campaign:
+      type: object
+      required: [campaignId, advertiserId, name, status, dailyBudget, totalBudget, startDate, endDate, createdAt]
+      properties:
+        campaignId:
+          type: string
+          format: uuid
+        advertiserId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          $ref: '#/components/schemas/CampaignStatus'
+        propertyIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        dailyBudget:
+          type: number
+          format: double
+        totalBudget:
+          type: number
+          format: double
+        spentBudget:
+          type: number
+          format: double
+        currency:
+          type: string
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        targeting:
+          $ref: '#/components/schemas/Targeting'
+        placement:
+          $ref: '#/components/schemas/PlacementType'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CampaignPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Campaign'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    BidRequest:
+      type: object
+      required: [campaignId, propertyId, bidAmount]
+      properties:
+        campaignId:
+          type: string
+          format: uuid
+        propertyId:
+          type: string
+          format: uuid
+        bidAmount:
+          type: number
+          format: double
+          minimum: 0.5
+          description: Bid amount per impression / click (depending on bid model)
+        bidModel:
+          type: string
+          enum: [CPC, CPM, CPA]
+          default: CPC
+        activeUntil:
+          type: string
+          format: date-time
+
+    Bid:
+      type: object
+      required: [bidId, campaignId, propertyId, bidAmount, bidModel, status, createdAt]
+      properties:
+        bidId:
+          type: string
+          format: uuid
+        campaignId:
+          type: string
+          format: uuid
+        propertyId:
+          type: string
+          format: uuid
+        bidAmount:
+          type: number
+          format: double
+        bidModel:
+          type: string
+          enum: [CPC, CPM, CPA]
+        status:
+          type: string
+          enum: [ACTIVE, OUTBID, EXPIRED, CANCELLED]
+        rank:
+          type: integer
+          minimum: 1
+        activeUntil:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    CampaignPerformance:
+      type: object
+      required: [campaignId, from, to, totals]
+      properties:
+        campaignId:
+          type: string
+          format: uuid
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        granularity:
+          type: string
+          enum: [HOURLY, DAILY, WEEKLY]
+        totals:
+          $ref: '#/components/schemas/PerformanceTotals'
+        timeSeries:
+          type: array
+          items:
+            $ref: '#/components/schemas/PerformancePoint'
+
+    PerformanceTotals:
+      type: object
+      required: [impressions, clicks, conversions]
+      properties:
+        impressions:
+          type: integer
+          minimum: 0
+        clicks:
+          type: integer
+          minimum: 0
+        conversions:
+          type: integer
+          minimum: 0
+        ctr:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        cpc:
+          type: number
+          format: double
+          minimum: 0
+        cost:
+          type: number
+          format: double
+          minimum: 0
+
+    PerformancePoint:
+      type: object
+      required: [date, impressions, clicks]
+      properties:
+        date:
+          type: string
+          format: date
+        impressions:
+          type: integer
+          minimum: 0
+        clicks:
+          type: integer
+          minimum: 0
+        conversions:
+          type: integer
+          minimum: 0
+        cost:
+          type: number
+          format: double
+          minimum: 0
+
+    BudgetAlertRequest:
+      type: object
+      required: [campaignId, thresholdPct, channel]
+      properties:
+        campaignId:
+          type: string
+          format: uuid
+        thresholdPct:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Percentage of daily budget consumed before alert fires
+        channel:
+          type: string
+          enum: [EMAIL, SMS, PUSH, WEBHOOK]
+        webhookUrl:
+          type: string
+          format: uri
+
+    BudgetAlert:
+      type: object
+      required: [alertId, campaignId, thresholdPct, channel, createdAt]
+      properties:
+        alertId:
+          type: string
+          format: uuid
+        campaignId:
+          type: string
+          format: uuid
+        thresholdPct:
+          type: integer
+        channel:
+          type: string
+        webhookUrl:
+          type: string
+          format: uri
+        active:
+          type: boolean
+          default: true
+        createdAt:
+          type: string
+          format: date-time
+
+    AdSlot:
+      type: object
+      required: [slotId, placement, available]
+      properties:
+        slotId:
+          type: string
+        placement:
+          $ref: '#/components/schemas/PlacementType'
+        city:
+          type: string
+        available:
+          type: boolean
+        currentTopBid:
+          type: number
+          format: double
+        suggestedMinBid:
+          type: number
+          format: double
+        estimatedDailyImpressions:
+          type: integer
+          minimum: 0

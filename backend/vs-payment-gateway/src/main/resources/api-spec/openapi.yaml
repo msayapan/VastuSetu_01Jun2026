@@ -1,0 +1,653 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu Payment Gateway API
+  version: 0.1.0
+  description: |
+    Razorpay-backed payments: order creation, webhook handling, refunds,
+    invoices, transaction history, and nightly reconciliation.
+    Owns: VSPaymentsTbl, VSInvoicesTbl, VSRefundsTbl, VSPaymentReconciliationLogTbl.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8105
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/payment
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/payment
+    description: Production
+tags:
+  - name: Orders
+    description: Razorpay order lifecycle
+  - name: Webhooks
+    description: External callback handlers (Razorpay)
+  - name: Refunds
+    description: Refund initiation
+  - name: History
+    description: Transaction & invoice history
+  - name: Reconciliation
+    description: Nightly reconciliation operations
+security:
+  - bearerAuth: []
+paths:
+  /payments/create-order:
+    post:
+      operationId: createPaymentOrder
+      tags: [Orders]
+      summary: Create a Razorpay order to initiate a payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PaymentOrder'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /payments/order/{orderId}:
+    parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+    get:
+      operationId: getPaymentOrder
+      tags: [Orders]
+      summary: Fetch payment order status by Razorpay order ID
+      responses:
+        '200':
+          description: Order found
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PaymentOrder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /payments/webhook:
+    post:
+      operationId: razorpayWebhook
+      tags: [Webhooks]
+      summary: Razorpay webhook callback (payment success/failure/refund events)
+      description: |
+        Public endpoint called by Razorpay. Body is the raw Razorpay event
+        payload. The `X-Razorpay-Signature` header MUST be validated
+        against the webhook secret using HMAC-SHA256 before any state
+        change is applied. Idempotent: duplicate event IDs are no-ops.
+      security: []
+      parameters:
+        - name: X-Razorpay-Signature
+          in: header
+          required: true
+          description: HMAC-SHA256 signature of the raw request body
+          schema:
+            type: string
+            maxLength: 256
+        - name: X-Razorpay-Event-Id
+          in: header
+          required: false
+          description: Razorpay event ID (used for idempotency)
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RazorpayWebhookEvent'
+      responses:
+        '200':
+          description: Webhook accepted (return 2xx promptly so Razorpay does not retry)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Signature verification failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /payments/refund:
+    post:
+      operationId: initiateRefund
+      tags: [Refunds]
+      summary: Initiate a refund (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+      responses:
+        '201':
+          description: Refund initiated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Refund'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /payments/history/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: status
+        in: query
+        schema:
+          $ref: '#/components/schemas/PaymentStatus'
+    get:
+      operationId: getPaymentHistory
+      tags: [History]
+      summary: Fetch transaction history for a user
+      responses:
+        '200':
+          description: Transaction history page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PaymentHistoryPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /payments/invoices/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getUserInvoices
+      tags: [History]
+      summary: Fetch invoices for a user
+      responses:
+        '200':
+          description: Invoice list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Invoice'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /payments/reconcile:
+    post:
+      operationId: triggerReconciliation
+      tags: [Reconciliation]
+      summary: Manually trigger nightly reconciliation (admin only)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReconciliationRequest'
+      responses:
+        '202':
+          description: Reconciliation queued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ReconciliationRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Forbidden:
+      description: Action not permitted (e.g. non-admin attempting admin action)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: PAYMENT_DECLINED
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        rejectedValue:
+          description: The value supplied that failed validation
+        message:
+          type: string
+
+    PaymentStatus:
+      type: string
+      enum: [CREATED, ATTEMPTED, AUTHORIZED, CAPTURED, FAILED, REFUNDED, PARTIALLY_REFUNDED]
+
+    PaymentMethod:
+      type: string
+      enum: [CARD, UPI, NETBANKING, WALLET, EMI]
+
+    PaymentPurpose:
+      type: string
+      enum: [SUBSCRIPTION, AD_CAMPAIGN, PREMIUM_FEATURE, RERA_VERIFICATION, OTHER]
+
+    CreateOrderRequest:
+      type: object
+      required: [userId, amount, currency, purpose]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          format: double
+          minimum: 1
+          description: Amount in major units (e.g. INR rupees)
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          default: INR
+        purpose:
+          $ref: '#/components/schemas/PaymentPurpose'
+        referenceId:
+          type: string
+          maxLength: 128
+          description: Optional client-side reference (e.g., subscriptionId)
+        notes:
+          type: object
+          description: Razorpay notes (max 15 keys)
+          additionalProperties:
+            type: string
+
+    PaymentOrder:
+      type: object
+      required: [orderId, razorpayOrderId, userId, amount, currency, status, createdAt]
+      properties:
+        orderId:
+          type: string
+          format: uuid
+          description: Internal order UUID
+        razorpayOrderId:
+          type: string
+          description: Razorpay order_id (e.g. order_DBJOWzybf0sJbb)
+        userId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          format: double
+        currency:
+          type: string
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        purpose:
+          $ref: '#/components/schemas/PaymentPurpose'
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        razorpayPaymentId:
+          type: string
+        razorpaySignature:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        capturedAt:
+          type: string
+          format: date-time
+
+    RazorpayWebhookEvent:
+      type: object
+      required: [event, payload]
+      properties:
+        entity:
+          type: string
+          example: event
+        account_id:
+          type: string
+        event:
+          type: string
+          example: payment.captured
+        contains:
+          type: array
+          items:
+            type: string
+        payload:
+          type: object
+          description: Raw Razorpay payload (entities keyed by type)
+          additionalProperties: true
+        created_at:
+          type: integer
+          format: int64
+          description: Unix epoch seconds
+
+    RefundRequest:
+      type: object
+      required: [paymentId, amount, reason]
+      properties:
+        paymentId:
+          type: string
+          description: Razorpay payment ID
+        amount:
+          type: number
+          format: double
+          minimum: 1
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+        notes:
+          type: object
+          additionalProperties:
+            type: string
+
+    Refund:
+      type: object
+      required: [refundId, paymentId, amount, status, createdAt]
+      properties:
+        refundId:
+          type: string
+          format: uuid
+        razorpayRefundId:
+          type: string
+        paymentId:
+          type: string
+        amount:
+          type: number
+          format: double
+        currency:
+          type: string
+        reason:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, PROCESSED, FAILED]
+        initiatedBy:
+          type: string
+          format: uuid
+          description: Admin user ID who initiated the refund
+        createdAt:
+          type: string
+          format: date-time
+        processedAt:
+          type: string
+          format: date-time
+
+    PaymentHistoryPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentOrder'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        totalElements:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    Invoice:
+      type: object
+      required: [invoiceId, invoiceNumber, userId, total, currency, issueDate]
+      properties:
+        invoiceId:
+          type: string
+          format: uuid
+        invoiceNumber:
+          type: string
+          example: VS-INV-2026-000123
+        userId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceItem'
+        subtotal:
+          type: number
+          format: double
+        taxAmount:
+          type: number
+          format: double
+        gstPercentage:
+          type: number
+          format: double
+          example: 18
+        total:
+          type: number
+          format: double
+        currency:
+          type: string
+        paymentOrderId:
+          type: string
+          format: uuid
+        issueDate:
+          type: string
+          format: date
+        downloadUrl:
+          type: string
+          format: uri
+
+    InvoiceItem:
+      type: object
+      required: [description, amount]
+      properties:
+        description:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+          default: 1
+        unitPrice:
+          type: number
+          format: double
+        amount:
+          type: number
+          format: double
+
+    ReconciliationRequest:
+      type: object
+      properties:
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+        dryRun:
+          type: boolean
+          default: false
+
+    ReconciliationRun:
+      type: object
+      required: [runId, status, startedAt]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [QUEUED, IN_PROGRESS, COMPLETED, FAILED]
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+        totalRazorpayPayments:
+          type: integer
+          minimum: 0
+        totalLocalPayments:
+          type: integer
+          minimum: 0
+        discrepanciesFound:
+          type: integer
+          minimum: 0
+        discrepancyPercentage:
+          type: number
+          format: double
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time

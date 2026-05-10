@@ -1,0 +1,742 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu Authentication Gateway API
+  version: 0.1.0
+  description: |
+    Authentication, JWT issuance, MFA challenges, session management, and the
+    5-component risk scoring engine (device, location, time, behavior, IP).
+    Owns: VSRiskScoreTbl, VSLoginHistoryTbl, VSSuspiciousActivityTbl,
+    VSMFAChallengesTbl, VSUserSessionsTbl.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8102
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/auth
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/auth
+    description: Production
+tags:
+  - name: Auth
+    description: Login, logout, token validation and refresh
+  - name: MFA
+    description: Multi-factor authentication challenges (OTP/email)
+  - name: Risk
+    description: Component-wise and aggregate risk scoring
+  - name: Sessions
+    description: Active session listing and management
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      operationId: login
+      tags: [Auth]
+      summary: Authenticate user and return JWT access + refresh tokens
+      description: |
+        Public endpoint. Accepts email or phone plus password. May require
+        an MFA challenge first if upstream risk score exceeds threshold.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/LoginResponse'
+        '202':
+          description: MFA challenge required before token issuance
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/MfaChallengeRequiredResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [Auth]
+      summary: Invalidate current JWT (adds to blacklist)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+      responses:
+        '204':
+          description: Logged out
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/validate-token:
+    post:
+      operationId: validateToken
+      tags: [Auth]
+      summary: Validate a JWT (used for inter-service calls)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenValidationRequest'
+      responses:
+        '200':
+          description: Token validation result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/TokenValidationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/refresh-token:
+    post:
+      operationId: refreshToken
+      tags: [Auth]
+      summary: Issue new access token from refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: New access token issued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/challenge:
+    post:
+      operationId: initiateMfaChallenge
+      tags: [MFA]
+      summary: Initiate an OTP/email MFA challenge
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaChallengeRequest'
+      responses:
+        '202':
+          description: Challenge dispatched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/MfaChallenge'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/risk-score:
+    post:
+      operationId: calculateAggregateRiskScore
+      tags: [Risk]
+      summary: Calculate aggregate risk score for a login event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskScoreRequest'
+      responses:
+        '200':
+          description: Aggregate risk score with component breakdown
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AggregateRiskScore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/risk/device:
+    post:
+      operationId: scoreDeviceRisk
+      tags: [Risk]
+      summary: Score device-specific risk component
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRiskRequest'
+      responses:
+        '200':
+          description: Device risk score component
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/RiskComponent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/risk/location:
+    post:
+      operationId: scoreLocationRisk
+      tags: [Risk]
+      summary: Score location-based risk (geo-anomaly detection)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationRiskRequest'
+      responses:
+        '200':
+          description: Location risk score component
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/RiskComponent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/risk/behavior:
+    post:
+      operationId: scoreBehaviorRisk
+      tags: [Risk]
+      summary: Score user behavior anomaly risk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BehaviorRiskRequest'
+      responses:
+        '200':
+          description: Behavior risk score component
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/RiskComponent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/sessions/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listActiveSessions
+      tags: [Sessions]
+      summary: List active sessions for a user
+      responses:
+        '200':
+          description: Active sessions
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid credentials/JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: INVALID_CREDENTIALS
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        rejectedValue:
+          description: The value supplied that failed validation
+        message:
+          type: string
+
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          minLength: 3
+          maxLength: 255
+          description: Email or phone (E.164)
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+        deviceId:
+          type: string
+          maxLength: 128
+        ipAddress:
+          type: string
+          description: Client IP address (set by gateway from request headers; client may pass for testing)
+        userAgent:
+          type: string
+          maxLength: 512
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+
+    LoginResponse:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn, userId]
+      properties:
+        accessToken:
+          type: string
+          description: JWT access token (RS256, 15 min TTL)
+        refreshToken:
+          type: string
+          description: Refresh token (7 day TTL)
+        tokenType:
+          type: string
+          default: Bearer
+        expiresIn:
+          type: integer
+          description: Access token TTL in seconds
+          example: 900
+        refreshExpiresIn:
+          type: integer
+          description: Refresh token TTL in seconds
+          example: 604800
+        userId:
+          type: string
+          format: uuid
+        riskScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+
+    LogoutRequest:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          description: Optional refresh token to invalidate alongside access token
+
+    TokenValidationRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+
+    TokenValidationResult:
+      type: object
+      required: [valid]
+      properties:
+        valid:
+          type: boolean
+        userId:
+          type: string
+          format: uuid
+        roles:
+          type: array
+          items:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          description: Populated if valid=false (EXPIRED, BLACKLISTED, MALFORMED)
+
+    RefreshTokenRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+
+    MfaChallengeRequest:
+      type: object
+      required: [identifier, channel]
+      properties:
+        identifier:
+          type: string
+          description: Email or phone the user is logging in with
+        channel:
+          type: string
+          enum: [SMS, EMAIL, AUTHENTICATOR_APP]
+        challengeContext:
+          type: string
+          description: Optional context token returned during /auth/login when MFA was required
+
+    MfaChallenge:
+      type: object
+      required: [challengeId, channel, expiresAt]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        channel:
+          type: string
+          enum: [SMS, EMAIL, AUTHENTICATOR_APP]
+        maskedDestination:
+          type: string
+          example: "+91-XX-XX-1234"
+        expiresAt:
+          type: string
+          format: date-time
+        attemptsAllowed:
+          type: integer
+          minimum: 1
+          example: 5
+
+    MfaChallengeRequiredResponse:
+      type: object
+      required: [challengeId, channel]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        channel:
+          type: string
+          enum: [SMS, EMAIL, AUTHENTICATOR_APP]
+        riskScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        message:
+          type: string
+          example: MFA challenge dispatched. Submit OTP to /auth/login with challengeId.
+
+    RiskScoreRequest:
+      type: object
+      required: [userId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        deviceId:
+          type: string
+        ipAddress:
+          type: string
+        userAgent:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        eventType:
+          type: string
+          enum: [LOGIN, TRANSACTION, PROFILE_UPDATE, PASSWORD_RESET]
+
+    AggregateRiskScore:
+      type: object
+      required: [score, level, components, timestamp]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        level:
+          $ref: '#/components/schemas/RiskLevel'
+        components:
+          type: object
+          required: [device, location, time, behavior, ipReputation]
+          properties:
+            device:
+              $ref: '#/components/schemas/RiskComponent'
+            location:
+              $ref: '#/components/schemas/RiskComponent'
+            time:
+              $ref: '#/components/schemas/RiskComponent'
+            behavior:
+              $ref: '#/components/schemas/RiskComponent'
+            ipReputation:
+              $ref: '#/components/schemas/RiskComponent'
+        timestamp:
+          type: string
+          format: date-time
+        recommendedAction:
+          type: string
+          enum: [ALLOW, MFA_REQUIRED, BLOCK, MANUAL_REVIEW]
+
+    RiskComponent:
+      type: object
+      required: [score, level]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        level:
+          $ref: '#/components/schemas/RiskLevel'
+        signals:
+          type: array
+          items:
+            type: string
+          description: Human-readable signals contributing to score (e.g., NEW_DEVICE, IP_FROM_VPN)
+        weight:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+
+    RiskLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, CRITICAL]
+
+    DeviceRiskRequest:
+      type: object
+      required: [userId, deviceId]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        deviceId:
+          type: string
+        deviceFingerprint:
+          type: string
+        platform:
+          type: string
+          enum: [IOS, ANDROID, WEB]
+
+    LocationRiskRequest:
+      type: object
+      required: [userId, latitude, longitude]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        ipAddress:
+          type: string
+
+    BehaviorRiskRequest:
+      type: object
+      required: [userId, eventType]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+          enum: [LOGIN, SEARCH, VIEW_PROPERTY, INITIATE_PAYMENT, UPDATE_PROFILE]
+        sessionDurationSec:
+          type: integer
+          minimum: 0
+        actionsThisSession:
+          type: integer
+          minimum: 0
+        timeOfDayHour:
+          type: integer
+          minimum: 0
+          maximum: 23
+
+    Session:
+      type: object
+      required: [sessionId, userId, deviceId, issuedAt, expiresAt]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        deviceId:
+          type: string
+        ipAddress:
+          type: string
+        userAgent:
+          type: string
+        location:
+          type: string
+          example: "Bangalore, IN"
+        riskScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        issuedAt:
+          type: string
+          format: date-time
+        lastActiveAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time

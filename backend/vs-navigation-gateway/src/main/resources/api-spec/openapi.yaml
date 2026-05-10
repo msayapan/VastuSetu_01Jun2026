@@ -1,0 +1,616 @@
+openapi: 3.1.0
+info:
+  title: VastuSetu Navigation Gateway API
+  version: 0.1.0
+  description: |
+    Location-based services: 6-category proximity analysis (schools, hospitals,
+    shopping, transport, offices, entertainment), commute time calculations,
+    neighborhood insights, and user-saved favorite locations.
+    Owns: VSNavigationDetailsTbl, VSUserFavoritePlacesTbl, VSAmenityCacheTbl.
+  contact:
+    name: VastuSetu API Team
+    email: api@vastusetu.com
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8104
+    description: Local dev
+  - url: https://api-dev.vastusetu.com/navigation
+    description: Dev (shared)
+  - url: https://api.vastusetu.com/navigation
+    description: Production
+tags:
+  - name: Proximity
+    description: 6-category nearby amenities
+  - name: Commute
+    description: Commute time calculation across travel modes
+  - name: Neighborhood
+    description: Neighborhood insights (safety, walkability, vibrancy)
+  - name: Transport
+    description: Public transport options
+  - name: Favorites
+    description: User-saved favorite locations
+security:
+  - bearerAuth: []
+paths:
+  /navigation/proximity:
+    get:
+      operationId: getProximityAmenities
+      tags: [Proximity]
+      summary: Fetch nearby amenities for a coordinate (6 categories)
+      security: []
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
+        - name: radiusKm
+          in: query
+          schema:
+            type: number
+            format: double
+            minimum: 0.5
+            maximum: 25
+            default: 5
+        - name: categories
+          in: query
+          description: Subset of categories to fetch (default = all 6)
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/ProximityCategory'
+          style: form
+          explode: true
+        - name: limitPerCategory
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 3
+      responses:
+        '200':
+          description: Proximity result grouped by category
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ProximityResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /navigation/commute:
+    get:
+      operationId: calculateCommute
+      tags: [Commute]
+      summary: Calculate commute time between two coordinates across travel modes
+      parameters:
+        - name: originLatitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+        - name: originLongitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+        - name: destinationLatitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+        - name: destinationLongitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+        - name: modes
+          in: query
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/TravelMode'
+          style: form
+          explode: true
+        - name: departureTime
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Commute time across requested modes
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/CommuteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /navigation/neighborhoods:
+    get:
+      operationId: getNeighborhoodInsights
+      tags: [Neighborhood]
+      summary: Fetch neighborhood insights (safety, walkability, vibrancy)
+      security: []
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+        - name: radiusKm
+          in: query
+          schema:
+            type: number
+            format: double
+            minimum: 0.5
+            maximum: 5
+            default: 1
+      responses:
+        '200':
+          description: Neighborhood insights
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/NeighborhoodInsight'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /navigation/transport:
+    get:
+      operationId: getPublicTransport
+      tags: [Transport]
+      summary: Public transport options near a coordinate
+      security: []
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+        - name: radiusKm
+          in: query
+          schema:
+            type: number
+            format: double
+            default: 2
+            minimum: 0.5
+            maximum: 10
+      responses:
+        '200':
+          description: Transport options
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/TransportOption'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /navigation/favorites:
+    post:
+      operationId: saveFavoriteLocation
+      tags: [Favorites]
+      summary: Save a favorite location (e.g. home, office)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FavoriteLocationRequest'
+      responses:
+        '201':
+          description: Favorite saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/FavoriteLocation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /navigation/favorites/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listFavoriteLocations
+      tags: [Favorites]
+      summary: Fetch user's saved favorite locations
+      responses:
+        '200':
+          description: Favorite locations
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/FavoriteLocation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    InternalError:
+      description: Server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, timestamp]
+      properties:
+        success:
+          type: boolean
+        data:
+          description: Operation-specific payload (or null on error)
+        error:
+          $ref: '#/components/schemas/ErrorResponse'
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: INVALID_COORDINATES
+        message:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        rejectedValue:
+          description: The value supplied that failed validation
+        message:
+          type: string
+
+    ProximityCategory:
+      type: string
+      enum: [SCHOOLS, HOSPITALS, SHOPPING, TRANSPORT, OFFICES, ENTERTAINMENT]
+
+    TravelMode:
+      type: string
+      enum: [DRIVING, TRANSIT, WALKING, BICYCLING]
+
+    Amenity:
+      type: object
+      required: [name, latitude, longitude, distanceMeters, category]
+      properties:
+        placeId:
+          type: string
+          description: Google Maps place ID (or internal cache ID)
+        name:
+          type: string
+        category:
+          $ref: '#/components/schemas/ProximityCategory'
+        subType:
+          type: string
+          example: PRIVATE_SCHOOL
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        distanceMeters:
+          type: integer
+          minimum: 0
+        rating:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 5
+        userRatingsTotal:
+          type: integer
+          minimum: 0
+        address:
+          type: string
+
+    ProximityResponse:
+      type: object
+      required: [center, radiusKm, results, generatedAt]
+      properties:
+        center:
+          type: object
+          required: [latitude, longitude]
+          properties:
+            latitude:
+              type: number
+              format: double
+            longitude:
+              type: number
+              format: double
+        radiusKm:
+          type: number
+          format: double
+        results:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/Amenity'
+        generatedAt:
+          type: string
+          format: date-time
+        cacheHit:
+          type: boolean
+
+    CommuteResponse:
+      type: object
+      required: [origin, destination, options]
+      properties:
+        origin:
+          type: object
+          properties:
+            latitude:
+              type: number
+              format: double
+            longitude:
+              type: number
+              format: double
+        destination:
+          type: object
+          properties:
+            latitude:
+              type: number
+              format: double
+            longitude:
+              type: number
+              format: double
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommuteOption'
+
+    CommuteOption:
+      type: object
+      required: [mode, durationSeconds, distanceMeters]
+      properties:
+        mode:
+          $ref: '#/components/schemas/TravelMode'
+        durationSeconds:
+          type: integer
+          minimum: 0
+        durationInTrafficSeconds:
+          type: integer
+          minimum: 0
+        distanceMeters:
+          type: integer
+          minimum: 0
+        summary:
+          type: string
+
+    NeighborhoodInsight:
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        neighborhoodName:
+          type: string
+        safetyScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        walkabilityScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        vibrancyScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        familyFriendly:
+          type: boolean
+        averageRentSqft:
+          type: number
+          format: double
+        topAmenities:
+          type: array
+          items:
+            type: string
+        generatedAt:
+          type: string
+          format: date-time
+
+    TransportOption:
+      type: object
+      required: [name, type, distanceMeters]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [METRO, BUS, TRAIN, RAILWAY, AUTO_STAND, TAXI_STAND]
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        distanceMeters:
+          type: integer
+          minimum: 0
+        frequency:
+          type: string
+          example: every 5 minutes
+        operatingHours:
+          type: string
+
+    FavoriteLocationRequest:
+      type: object
+      required: [userId, label, latitude, longitude]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        label:
+          type: string
+          maxLength: 64
+          example: HOME
+        address:
+          type: string
+          maxLength: 500
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        notes:
+          type: string
+          maxLength: 500
+
+    FavoriteLocation:
+      type: object
+      required: [favoriteId, userId, label, latitude, longitude, createdAt]
+      properties:
+        favoriteId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        label:
+          type: string
+        address:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        notes:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
