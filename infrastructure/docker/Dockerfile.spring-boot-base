@@ -1,0 +1,36 @@
+# Shared base image for all VastuSetu Spring Boot gateways.
+# Each gateway's Dockerfile can `FROM vastusetu/spring-boot-base:17` to inherit
+# JDK setup, non-root user, and the standard entrypoint.
+#
+# Build:
+#   docker build -f infrastructure/docker/Dockerfile.spring-boot-base \
+#                -t vastusetu/spring-boot-base:17 .
+
+FROM eclipse-temurin:17-jre-jammy
+
+# Non-root user
+RUN groupadd --system --gid 1000 vastusetu \
+    && useradd --system --uid 1000 --gid vastusetu --create-home --shell /bin/false vastusetu
+
+# Container observability essentials
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl tini ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Standard JVM defaults — gateways may override via JAVA_OPTS env var
+ENV JAVA_OPTS="-XX:+UseG1GC \
+               -XX:MaxRAMPercentage=75 \
+               -XX:+ExitOnOutOfMemoryError \
+               -Djava.security.egd=file:/dev/./urandom \
+               -Dfile.encoding=UTF-8"
+
+USER vastusetu
+WORKDIR /app
+
+# Spring Boot management port for health/metrics
+EXPOSE 8080 8081
+
+ENTRYPOINT ["/usr/bin/tini", "--", "sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD curl --fail --silent http://localhost:8081/actuator/health || exit 1

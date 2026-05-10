@@ -1,0 +1,160 @@
+# VastuSetu local development stack
+# Usage:
+#   docker compose -f infrastructure/docker-compose.dev.yml up -d
+#   docker compose -f infrastructure/docker-compose.dev.yml logs -f
+#   docker compose -f infrastructure/docker-compose.dev.yml down -v
+
+name: vastusetu-local
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: vs-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: vastusetu_root_dev
+      MYSQL_DATABASE: vastusetu
+      MYSQL_USER: vastusetu
+      MYSQL_PASSWORD: vastusetu_dev
+    command:
+      - --default-authentication-plugin=caching_sha2_password
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --max_connections=200
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ../database/ddl:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-pvastusetu_root_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: vs-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass vastusetu_redis_dev
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "vastusetu_redis_dev", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: vs-zookeeper
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: vs-kafka
+    restart: unless-stopped
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "9092:9092"
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: vs-kafka-ui
+    restart: unless-stopped
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    ports:
+      - "8089:8080"
+
+  opensearch:
+    image: opensearchproject/opensearch:2.11.0
+    container_name: vs-opensearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - bootstrap.memory_lock=true
+      - "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"
+      - "DISABLE_SECURITY_PLUGIN=true"
+      - "DISABLE_INSTALL_DEMO_CONFIG=true"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "9200:9200"
+      - "9600:9600"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:2.11.0
+    container_name: vs-opensearch-dashboards
+    restart: unless-stopped
+    depends_on:
+      - opensearch
+    environment:
+      - 'OPENSEARCH_HOSTS=["http://opensearch:9200"]'
+      - 'DISABLE_SECURITY_DASHBOARDS_PLUGIN=true'
+    ports:
+      - "5601:5601"
+
+  minio:
+    image: minio/minio:latest
+    container_name: vs-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: vastusetu
+      MINIO_ROOT_PASSWORD: vastusetu_minio_dev
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: vs-mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # Web UI
+
+volumes:
+  mysql-data:
+  redis-data:
+  opensearch-data:
+  minio-data:
+
+# ─────────────────────────────────────────────────────────
+# Service URLs (after `docker compose up -d`):
+# MySQL:                 mysql://vastusetu:vastusetu_dev@localhost:3306/vastusetu
+# Redis:                 redis://:vastusetu_redis_dev@localhost:6379
+# Kafka broker:          localhost:9092
+# Kafka UI:              http://localhost:8089
+# OpenSearch:            http://localhost:9200
+# OpenSearch Dashboards: http://localhost:5601
+# MinIO API:             http://localhost:9000
+# MinIO Console:         http://localhost:9001  (vastusetu / vastusetu_minio_dev)
+# MailHog UI:            http://localhost:8025
+# ─────────────────────────────────────────────────────────

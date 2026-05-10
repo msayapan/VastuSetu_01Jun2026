@@ -1,0 +1,18 @@
+# Default owners
+* @maheshakale-rgb
+
+# Backend
+/backend/                       @maheshakale-rgb
+/backend/vs-payment-gateway/    @maheshakale-rgb
+/backend/vs-authentication-gateway/ @maheshakale-rgb
+
+# Frontend
+/website/                       @maheshakale-rgb
+/mobile/                        @maheshakale-rgb
+
+# Database
+/database/                      @maheshakale-rgb
+
+# Infrastructure
+/infrastructure/                @maheshakale-rgb
+/.github/                       @maheshakale-rgb

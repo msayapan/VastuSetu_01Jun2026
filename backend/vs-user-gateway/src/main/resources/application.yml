@@ -1,0 +1,96 @@
+spring:
+  application:
+    name: vs-user-gateway
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/vs_user?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${DB_USER:vastusetu}
+    password: ${DB_PASSWORD:vastusetu_dev}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 2
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+        jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    schemas: vs_user
+    default-schema: vs_user
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:vastusetu_redis_dev}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+
+server:
+  port: 8101
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+  server:
+    port: ${MANAGEMENT_PORT:9101}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+
+vastusetu:
+  jwt:
+    issuer: vastusetu-auth
+    audience: vastusetu-platform
+    public-key-pem: ${JWT_PUBLIC_KEY_LOCATION:classpath:keys/jwt-public.pem}
+  encryption:
+    # 32-byte AES key Base64-encoded. DEFAULT VALUE IS FOR LOCAL DEV ONLY — never use in prod.
+    key: ${VASTUSETU_DATA_ENCRYPTION_KEY:dGVzdC1rZXktbm90LWZvci1wcm9kdWN0aW9uLXVzZS0zMmJ5dGVzIQ==}
+
+logging:
+  level:
+    root: INFO
+    com.vastusetu: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.springframework.security: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{requestId:-}] %logger{36} - %msg%n"
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+  jpa:
+    properties:
+      hibernate:
+        format_sql: false
+logging:
+  level:
+    com.vastusetu: INFO
+    org.hibernate.SQL: WARN

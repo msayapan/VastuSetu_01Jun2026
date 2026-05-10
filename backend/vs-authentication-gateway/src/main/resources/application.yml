@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: vs-authentication-gateway
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/vs_auth?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${DB_USER:vastusetu}
+    password: ${DB_PASSWORD:vastusetu_dev}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    schemas: vs_auth
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:vastusetu_redis_dev}
+
+server:
+  port: 8102
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+  server:
+    port: ${MANAGEMENT_PORT:9102}
+
+vastusetu:
+  jwt:
+    issuer: vastusetu-auth
+    audience: vastusetu-platform
+    public-key-pem: classpath:keys/jwt-public.pem
+  encryption:
+    key: ${VASTUSETU_DATA_ENCRYPTION_KEY:dGVzdC1rZXktbm90LWZvci1wcm9kdWN0aW9uLXVzZS0zMmJ5dGVzIQ==}
+
+logging:
+  level:
+    root: INFO
+    com.vastusetu: DEBUG
+    org.springframework.security: INFO
