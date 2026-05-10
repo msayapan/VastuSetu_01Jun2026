@@ -1,0 +1,26 @@
+# Test profile — Testcontainers handles datasource via @ServiceConnection.
+# Disable Kafka & Redis (not needed for these tests; enable per-test if needed).
+spring:
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    schemas: vs_user
+    default-schema: vs_user
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+
+vastusetu:
+  jwt:
+    issuer: vastusetu-test
+    public-key-pem: classpath:keys/jwt-public-test.pem
+  encryption:
+    key: dGVzdC1rZXktZm9yLXRlc3RpbmctcHVycG9zZXMtMzJieXRlcyEh
+
+logging:
+  level:
+    com.vastusetu: DEBUG
