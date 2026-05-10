@@ -348,10 +348,11 @@ def build_toc():
         ("Part XI",  "iOS Build & App Store Connect",                    "78"),
         ("Part XII", "Razorpay Payment Integration",                     "88"),
         ("Part XIII","Operations, Monitoring & Disaster Recovery",       "96"),
-        ("Appendix A", "Required GitHub Secrets",                        "102"),
-        ("Appendix B", "Cost Estimate (per environment)",                "104"),
-        ("Appendix C", "Quick-Reference Cheatsheet",                     "106"),
-        ("Appendix D", "Required External Accounts Checklist",           "108"),
+        ("Part XIV", "Postman API Testing & Collection Management",      "102"),
+        ("Appendix A", "Required GitHub Secrets",                        "112"),
+        ("Appendix B", "Cost Estimate (per environment)",                "114"),
+        ("Appendix C", "Quick-Reference Cheatsheet",                     "116"),
+        ("Appendix D", "Required External Accounts Checklist",           "118"),
     ]
     table = doc.add_table(rows=len(toc_entries), cols=3)
     table.style = "Light Grid Accent 1"
@@ -2705,6 +2706,399 @@ def part13_operations():
 
 
 # ═══════════════════════════════════════════════════════════════════════
+# PART XIV — POSTMAN
+# ═══════════════════════════════════════════════════════════════════════
+
+def part14_postman():
+    H1("Part XIV — Postman API Testing & Collection Management")
+    P("Every VastuSetu gateway has an OpenAPI 3.1 spec (the source of truth). "
+      "Postman collections are auto-generated from those specs — never edit "
+      "them by hand. This part covers generation, import, environment setup, "
+      "auth flow, and CLI smoke tests via Newman.")
+
+    H2("14.1  What's Already in the Repo")
+    P("Open postman/ at the repo root:")
+    code_block(
+        "postman/\n"
+        "├── README.md                                   # Quick reference\n"
+        "├── environments/\n"
+        "│   ├── local.postman_environment.json          # http://localhost:<port>\n"
+        "│   ├── dev.postman_environment.json            # https://api-dev.vastusetu.in\n"
+        "│   └── prod.postman_environment.json           # https://api.vastusetu.in\n"
+        "├── collections/                                # Auto-generated; gitignored on first run\n"
+        "│   ├── vs-user-gateway.postman_collection.json\n"
+        "│   ├── vs-authentication-gateway.postman_collection.json\n"
+        "│   ├── vs-property-gateway.postman_collection.json\n"
+        "│   └── ... (one per gateway, 11 total)\n"
+        "└── scripts/\n"
+        "    └── generate-collections.sh                 # OpenAPI → Postman v2"
+    )
+    P("The .json files in collections/ are produced by running "
+      "scripts/generate-collections.sh — that script reads each gateway's "
+      "openapi.yaml and emits a Postman v2.1 collection.")
+
+    H2("14.2  Prerequisites")
+    P("Install once on every developer's workstation:")
+    code_block(
+        "# 1. Node.js 20 LTS (required by openapi-to-postmanv2 and Newman)\n"
+        "#    macOS:   brew install node\n"
+        "#    Ubuntu:  curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt install nodejs\n"
+        "#    Windows: https://nodejs.org/ → download LTS installer\n"
+        "node --version    # should be v20.x or v22.x\n"
+        "npm --version     # should be 10.x+\n\n"
+        "# 2. Postman desktop app (for GUI use)\n"
+        "#    https://www.postman.com/downloads/\n\n"
+        "# 3. Newman CLI (for command-line / CI use)\n"
+        "npm install -g newman newman-reporter-htmlextra\n"
+        "newman --version  # should be 6.x+"
+    )
+    P("openapi-to-postmanv2 is invoked via npx by the generation script — "
+      "no global install needed.")
+
+    H2("14.3  Generate Collections from OpenAPI Specs")
+    P("Run from the repo root:")
+    code_block(
+        "cd /path/to/VastuSetu_01Jun2026\n"
+        "./postman/scripts/generate-collections.sh\n\n"
+        "# Expected output:\n"
+        "#   → Generating Postman collections from OpenAPI specs...\n"
+        "#     OK    vs-user-gateway → vs-user-gateway.postman_collection.json (87521 bytes)\n"
+        "#     OK    vs-authentication-gateway → ... (84203 bytes)\n"
+        "#     OK    vs-property-gateway → ... (91488 bytes)\n"
+        "#     ... (11 total)\n"
+        "#   Generated: 11, skipped: 0, failed: 0"
+    )
+    P("Run this whenever any backend/<gateway>/src/main/resources/api-spec/"
+      "openapi.yaml changes. The .json output overwrites the previous "
+      "collection — diff in git to see what API surface changed.")
+    NOTE("On a fresh clone, postman/collections/ is empty (gitignored). The "
+         "first developer to run the script populates it. CI also runs it on "
+         "PRs that touch openapi.yaml so reviewers see the diff.")
+
+    H2("14.4  Import into Postman Desktop")
+    step(1, "Open Postman → File → Import",
+         "Or drag-drop the .json files onto the Postman window.")
+    step(2, "Select all collections + environments",
+         "Drag the entire postman/ folder. Postman skips non-Postman files."
+         "\n\nYou should see:\n"
+         "  Collections: 11 (one per gateway)\n"
+         "  Environments: 3 (local, dev, prod)")
+    step(3, "Choose an active environment",
+         "Top-right environment dropdown → 'VastuSetu — Local'. Variables "
+         "from the environment now resolve in requests.")
+    step(4, "Verify a sample request",
+         "Open vs-user-gateway → users → POST /users/register → Body tab. "
+         "The Body should be pre-filled with realistic example data from the "
+         "OpenAPI spec.")
+
+    H2("14.5  Environment Files")
+    P("Three environments are checked in. Each defines per-gateway baseUrl "
+      "variables plus auth + test-data slots.")
+
+    H3("14.5.1  Variables defined in every environment")
+    three_col_table(
+        rows=[
+            ("userBaseUrl",        "http://localhost:8101 / https://api-dev.../users / https://api.../users", "Per-gateway base URL"),
+            ("authBaseUrl",        "Same pattern, port 8102 / /auth path",       "Auth gateway"),
+            ("propertyBaseUrl",    "Port 8103 / /properties",                     "Property gateway"),
+            ("paymentBaseUrl",     "Port 8105 / /payments",                       "Payment gateway"),
+            ("...",                "(8 more — one per gateway)",                  "See environments/local.postman_environment.json"),
+            ("baseUrl",            "Default fallback for collection URL substitution", "Generic"),
+            ("testEmail",          "test+local@vastusetu.com",                    "Test user for login"),
+            ("testPassword",       "(in local) LocalDevPassword123! / (dev/prod) blank — set per dev",   "Test password (secret)"),
+            ("testPhone",          "+919876543210",                               "Test phone"),
+            ("accessToken",        "(populated by login pre-request script)",     "Bearer token used in subsequent calls"),
+            ("refreshToken",       "(populated by login pre-request script)",     "Refresh token"),
+            ("accessTokenExpiresAt","Unix-ms timestamp",                          "Used to skip re-login if token still valid"),
+            ("userId",             "(populated by register/login response)",      "Used in /users/{userId}/* requests"),
+            ("propertyId",         "(populated by GET /properties/search response)","Used in /property/{id} requests"),
+        ],
+        header=["Variable", "Default value", "Purpose"],
+    )
+
+    H3("14.5.2  Switching environments")
+    P("Top-right of Postman, click the eye icon next to the environment "
+      "dropdown to inspect or edit values. Three environments to toggle:")
+    bullet("Local — talks to docker-compose stack on localhost (ports 8101–8111)")
+    bullet("Dev — talks to https://api-dev.vastusetu.in (post deploy of dev environment)")
+    bullet("Prod — talks to https://api.vastusetu.in. WARNING: real users.")
+
+    WARN("Never run destructive collection requests (DELETE, refunds, mass-"
+         "ban) against the Prod environment unless you're on-call AND a "
+         "second engineer has reviewed. Many requests modify real customer "
+         "data.")
+
+    H2("14.6  Authentication Flow — Auto-login Pre-Request")
+    P("Most VastuSetu endpoints require Authorization: Bearer <jwt>. To "
+      "avoid pasting a token before each request, every collection has a "
+      "collection-level pre-request script that auto-fetches a token if "
+      "{{accessToken}} is missing or expired:")
+    code_block(
+        "// Auto-injected at collection level by openapi-to-postmanv2\n"
+        "const tokenExpiry = pm.environment.get('accessTokenExpiresAt');\n"
+        "const noToken = !pm.environment.get('accessToken');\n"
+        "const expired = tokenExpiry && Date.now() > Number(tokenExpiry);\n\n"
+        "if (noToken || expired) {\n"
+        "    pm.sendRequest({\n"
+        "        url: pm.environment.get('authBaseUrl') + '/auth/login',\n"
+        "        method: 'POST',\n"
+        "        header: { 'Content-Type': 'application/json' },\n"
+        "        body: { mode: 'raw', raw: JSON.stringify({\n"
+        "            identifier: pm.environment.get('testEmail'),\n"
+        "            password:   pm.environment.get('testPassword')\n"
+        "        })}\n"
+        "    }, (err, res) => {\n"
+        "        if (err)               { console.error('Login failed:', err); return; }\n"
+        "        if (res.code !== 200)  { console.error('Login HTTP', res.code, res.json()); return; }\n"
+        "        const data = res.json().data;\n"
+        "        pm.environment.set('accessToken',  data.accessToken);\n"
+        "        pm.environment.set('refreshToken', data.refreshToken);\n"
+        "        pm.environment.set('accessTokenExpiresAt', String(Date.now() + 14 * 60 * 1000));\n"
+        "        pm.environment.set('userId',       data.userId);\n"
+        "    });\n"
+        "}",
+        lang="javascript"
+    )
+    P("Behavior:", italic=True)
+    bullet("First call after starting Postman: pre-request runs login, saves token, then runs the actual request.")
+    bullet("Subsequent calls within 14 minutes: skips login (token still valid).")
+    bullet("After 14 minutes: re-runs login automatically.")
+    bullet("If login itself fails (wrong testEmail/testPassword): error logged in Postman Console (View → Show Postman Console).")
+
+    H3("14.6.1  Configure your test credentials")
+    P("Before running collections, ensure environment has valid creds:")
+    code_block(
+        "# 1. Register a test user (one-time per environment)\n"
+        "curl -X POST http://localhost:8101/users/register \\\n"
+        "    -H 'Content-Type: application/json' \\\n"
+        "    -d '{\n"
+        "      \"email\": \"test+local@vastusetu.com\",\n"
+        "      \"phone\": \"+919876543210\",\n"
+        "      \"fullName\": \"Test Local\",\n"
+        "      \"password\": \"LocalDevPassword123!\",\n"
+        "      \"userType\": \"BUYER\"\n"
+        "    }'\n\n"
+        "# 2. Verify the user exists\n"
+        "curl http://localhost:8101/actuator/health"
+    )
+    P("For dev/prod, set testEmail and testPassword per developer (don't "
+      "commit the prod password to the env file).")
+
+    H2("14.7  Running Collections in the GUI")
+    H3("14.7.1  Single request")
+    step(1, "Select the collection + active environment", "")
+    step(2, "Open the request you want to run (e.g., POST /users/register)", "")
+    step(3, "Click 'Body' tab to review/edit the example payload",
+         "OpenAPI examples are auto-populated. Edit if you need different test data.")
+    step(4, "Click 'Send'",
+         "Response shows below in the Body tab. Status code, headers, and "
+         "timing are at the top.")
+
+    H3("14.7.2  Whole collection (Runner)")
+    step(1, "Select the collection in the sidebar → click 'Run' icon (▶)",
+         "Or right-click → 'Run collection'.")
+    step(2, "In the Runner: select environment, choose iterations (1)",
+         "Optional: upload a CSV/JSON file for data-driven testing.")
+    step(3, "Click 'Run vs-user-gateway'",
+         "Postman runs every request in order. Results show pass/fail with "
+         "response time per request.")
+    step(4, "Save run as a 'Test run' (optional)",
+         "Useful for regression — re-run later and diff against the baseline.")
+
+    H2("14.8  Newman — Run Collections from the Command Line")
+    P("Newman is the CLI version of the Postman Runner. Use for CI smoke "
+      "tests, scheduled health checks, or just because typing is faster.")
+    H3("14.8.1  Basic invocation")
+    code_block(
+        "# Run a single collection against local environment\n"
+        "newman run postman/collections/vs-user-gateway.postman_collection.json \\\n"
+        "    -e postman/environments/local.postman_environment.json\n\n"
+        "# Pretty HTML report\n"
+        "newman run postman/collections/vs-user-gateway.postman_collection.json \\\n"
+        "    -e postman/environments/local.postman_environment.json \\\n"
+        "    -r htmlextra,cli \\\n"
+        "    --reporter-htmlextra-export postman/reports/vs-user-gateway-$(date +%Y%m%d).html\n\n"
+        "# JUnit XML for CI consumption\n"
+        "newman run postman/collections/vs-user-gateway.postman_collection.json \\\n"
+        "    -e postman/environments/local.postman_environment.json \\\n"
+        "    -r junit \\\n"
+        "    --reporter-junit-export postman/reports/vs-user-gateway-junit.xml"
+    )
+    H3("14.8.2  Run all collections in one go")
+    code_block(
+        "# Smoke test every gateway\n"
+        "for collection in postman/collections/*.postman_collection.json; do\n"
+        "  echo \"\\n>>> $(basename \"$collection\" .postman_collection.json)\"\n"
+        "  newman run \"$collection\" \\\n"
+        "      -e postman/environments/local.postman_environment.json \\\n"
+        "      --bail        # stop the entire run on first failure\n"
+        "done"
+    )
+    H3("14.8.3  Override environment variables on the CLI")
+    P("Useful when you want to run against a specific dev branch deploy "
+      "without touching the environment file:")
+    code_block(
+        "newman run vs-user-gateway.postman_collection.json \\\n"
+        "    -e postman/environments/dev.postman_environment.json \\\n"
+        "    --env-var \"userBaseUrl=https://api-pr-42.vastusetu.in/users\" \\\n"
+        "    --env-var \"testEmail=dev-tester@vastusetu.com\" \\\n"
+        "    --env-var \"testPassword=$DEV_PASSWORD\""
+    )
+
+    H2("14.9  Per-Gateway Quick Reference")
+    P("Common test sequences per gateway. Open in Postman to follow along.")
+
+    H3("14.9.1  vs-user-gateway")
+    P("Smoke test sequence:", italic=True)
+    bullet("POST /users/register — creates a new user (saves userId to env)")
+    bullet("(auto) POST /auth/login — logs in (saves accessToken)")
+    bullet("GET /users/{{userId}} — verify profile read")
+    bullet("PUT /users/{{userId}} — update profile (city, occupation)")
+    bullet("POST /users/{{userId}}/devices — register a device")
+    bullet("GET /users/{{userId}}/devices — list devices")
+    bullet("DELETE /users/{{userId}} — soft-delete (clean up test user)")
+
+    H3("14.9.2  vs-authentication-gateway")
+    bullet("POST /auth/login — returns JWT")
+    bullet("POST /auth/risk-score — compute device + location + behavior risk")
+    bullet("POST /auth/challenge — initiates MFA (OTP)")
+    bullet("POST /auth/refresh-token — exchange refresh token for new access")
+    bullet("POST /auth/logout — revokes the access token (added to Redis blacklist)")
+
+    H3("14.9.3  vs-property-gateway")
+    bullet("GET /properties/search?city=Bengaluru&priceMin=5000000 — query")
+    bullet("POST /properties — create listing (saves propertyId to env)")
+    bullet("GET /properties/{{propertyId}} — fetch detail")
+    bullet("POST /properties/{{propertyId}}/verify — trigger RERA validation")
+    bullet("DELETE /properties/{{propertyId}} — delist")
+
+    H3("14.9.4  vs-payment-gateway")
+    bullet("POST /payments/create-order — get Razorpay order_id")
+    bullet("(simulate Razorpay webhook) POST /payments/webhook with X-Razorpay-Signature header — set the signature in pre-request via HMAC-SHA256(body, webhookSecret)")
+    bullet("GET /payments/history/{{userId}} — verify payment recorded")
+    bullet("POST /payments/refund — initiate refund")
+
+    NOTE("To test webhooks locally without Razorpay actually calling you, use "
+         "ngrok (`ngrok http 8105`) to expose your local payment gateway, "
+         "then add the ngrok URL as a webhook in the Razorpay test dashboard. "
+         "Your webhook controller will receive real signed payloads from "
+         "Razorpay test mode.")
+
+    H2("14.10  Updating Collections After API Changes")
+    P("OpenAPI specs are the source of truth. When a backend developer "
+      "changes an endpoint, regenerate.")
+    step(1, "Backend dev edits backend/<gateway>/src/main/resources/api-spec/openapi.yaml",
+         "Adds a new endpoint, changes a request schema, etc.")
+    step(2, "Backend dev runs ./postman/scripts/generate-collections.sh",
+         "Overwrites postman/collections/<gateway>.postman_collection.json.")
+    step(3, "Backend dev commits both files together",
+         "Single PR, single review.")
+    step(4, "Reviewers see the .json diff in the PR",
+         "Easy to spot accidental endpoint removals or breaking schema changes.")
+    step(5, "After merge, every developer runs the script in their workspace",
+         "Or they re-import the updated collection in Postman: File → Import "
+         "→ select updated .json → Postman offers 'Replace existing collection'.")
+
+    H2("14.11  CI Smoke-Test Workflow (Optional)")
+    P("Add this to .github/workflows/smoke-tests.yml to run Newman against "
+      "the dev environment after every release:")
+    code_block(
+        "name: Smoke tests (Newman)\n\n"
+        "on:\n"
+        "  workflow_run:\n"
+        "    workflows: [\"Release — Backend (ECR)\"]\n"
+        "    types: [completed]\n"
+        "  schedule:\n"
+        "    - cron: '*/30 * * * *'   # Every 30 min as a heartbeat\n"
+        "  workflow_dispatch:\n\n"
+        "jobs:\n"
+        "  smoke:\n"
+        "    if: github.event.workflow_run.conclusion == 'success' || github.event_name != 'workflow_run'\n"
+        "    runs-on: ubuntu-latest\n"
+        "    strategy:\n"
+        "      fail-fast: false\n"
+        "      matrix:\n"
+        "        gateway:\n"
+        "          - vs-user-gateway\n"
+        "          - vs-authentication-gateway\n"
+        "          - vs-property-gateway\n"
+        "          - vs-payment-gateway\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        "      - uses: actions/setup-node@v4\n"
+        "        with: { node-version: '20' }\n"
+        "      - name: Install Newman + reporters\n"
+        "        run: npm install -g newman newman-reporter-htmlextra\n"
+        "      - name: Regenerate collections from OpenAPI specs\n"
+        "        run: ./postman/scripts/generate-collections.sh\n"
+        "      - name: Run smoke tests\n"
+        "        env:\n"
+        "          NEWMAN_TEST_EMAIL:    ${{ secrets.NEWMAN_TEST_EMAIL }}\n"
+        "          NEWMAN_TEST_PASSWORD: ${{ secrets.NEWMAN_TEST_PASSWORD }}\n"
+        "        run: |\n"
+        "          newman run postman/collections/${{ matrix.gateway }}.postman_collection.json \\\n"
+        "              -e postman/environments/dev.postman_environment.json \\\n"
+        "              --env-var \"testEmail=$NEWMAN_TEST_EMAIL\" \\\n"
+        "              --env-var \"testPassword=$NEWMAN_TEST_PASSWORD\" \\\n"
+        "              -r cli,htmlextra \\\n"
+        "              --reporter-htmlextra-export reports/${{ matrix.gateway }}.html\n"
+        "      - uses: actions/upload-artifact@v4\n"
+        "        if: always()\n"
+        "        with:\n"
+        "          name: smoke-${{ matrix.gateway }}\n"
+        "          path: reports/${{ matrix.gateway }}.html\n"
+        "      - name: Notify Slack on failure\n"
+        "        if: failure()\n"
+        "        uses: slackapi/slack-github-action@v1\n"
+        "        with:\n"
+        "          payload: |\n"
+        "            {\n"
+        "              \"text\": \"Smoke test failed: ${{ matrix.gateway }} on dev — see ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"\n"
+        "            }\n"
+        "        env:\n"
+        "          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}",
+        lang="yaml"
+    )
+    P("Required GitHub secrets:", italic=True)
+    bullet("NEWMAN_TEST_EMAIL — pre-registered test user email in dev")
+    bullet("NEWMAN_TEST_PASSWORD — that user's password")
+    bullet("SLACK_WEBHOOK_URL — incoming webhook for #ops channel (optional)")
+
+    H2("14.12  Troubleshooting")
+    three_col_table(
+        rows=[
+            ("'EnvironmentVariable {{accessToken}} not found'",
+             "Pre-request login failed. Open Postman Console (View → Show Postman Console) — usually means testEmail/testPassword is wrong, the auth gateway is down, or the user doesn't exist in this environment.",
+             "Re-register the test user; verify auth gateway is reachable; check environment is selected."),
+            ("HTTP 401 on every request despite login",
+             "Token issued by one auth gateway can't be validated by another. Common when local docker-compose has stale RSA keys.",
+             "Restart all gateways: `docker compose restart` and re-run the collection."),
+            ("HTTP 404 from a known endpoint",
+             "Path mismatch — your environment's <gateway>BaseUrl points to the wrong port or wrong path prefix.",
+             "Check environment file matches port mappings in §8.2."),
+            ("openapi-to-postmanv2 fails with 'Schema validation error'",
+             "The openapi.yaml has a $ref to a missing schema or invalid YAML.",
+             "Run `npx @redocly/cli lint backend/<gateway>/src/main/resources/api-spec/openapi.yaml` to find the issue."),
+            ("Newman 'tunneling socket could not be established' (CI only)",
+             "Corporate proxy or self-signed cert.",
+             "Set NODE_TLS_REJECT_UNAUTHORIZED=0 only if absolutely needed; better to install the CA certificate properly."),
+            ("Collection imports but every request says 'No environment'",
+             "Forgot to also import the .postman_environment.json files OR didn't activate one in the dropdown.",
+             "Top-right → select 'VastuSetu — Local'."),
+            ("Postman desktop slow with 11 collections + 81 requests",
+             "Normal. Collections are large (~85 KB each).",
+             "Use Newman CLI for bulk runs; Postman GUI for single-request debugging."),
+            ("Webhook tests fail signature verification",
+             "X-Razorpay-Signature header missing or computed against the wrong secret.",
+             "In the request's Pre-request Script: pm.request.headers.upsert({key:'X-Razorpay-Signature', value: CryptoJS.HmacSHA256(pm.request.body.raw, pm.environment.get('razorpayWebhookSecret')).toString()})"),
+        ],
+        header=["Symptom", "Likely cause", "Fix"],
+    )
+
+    page_break()
+
+
+# ═══════════════════════════════════════════════════════════════════════
 # APPENDICES
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -2859,6 +3253,7 @@ if __name__ == "__main__":
     part11_ios()
     part12_razorpay()
     part13_operations()
+    part14_postman()
     appendices()
 
     doc.save(OUTPUT)
