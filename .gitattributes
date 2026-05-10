@@ -1,0 +1,32 @@
+# Auto-detect text files and normalize line endings to LF on commit.
+* text=auto eol=lf
+
+# Force LF for shell scripts (always, even on Windows checkouts)
+*.sh             text eol=lf
+*.bash           text eol=lf
+
+# Force CRLF for Windows-only batch files (none currently, but reserved)
+*.cmd            text eol=crlf
+*.bat            text eol=crlf
+
+# Mark binary files explicitly so git doesn't try to diff them
+*.png            binary
+*.jpg            binary
+*.jpeg           binary
+*.gif            binary
+*.ico            binary
+*.pdf            binary
+*.zip            binary
+*.jar            binary
+*.keystore       binary
+*.jks            binary
+*.p12            binary
+
+# Treat lock files as generated — shorter diffs in PRs
+package-lock.json    -diff
+pnpm-lock.yaml       -diff
+yarn.lock            -diff
+pubspec.lock         -diff
+Podfile.lock         -diff
+Gemfile.lock         -diff
+.terraform.lock.hcl  -diff

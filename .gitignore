@@ -1,0 +1,132 @@
+# ---------------- OS ----------------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------------- IDE / Editor ----------------
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+*.code-workspace
+.fleet/
+.project
+.classpath
+.settings/
+*.swp
+*.swo
+
+# ---------------- Secrets / env ----------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.keystore
+*.jks
+secrets/
+**/google-services.json
+**/GoogleService-Info.plist
+
+# ---------------- Java / Maven ----------------
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+hs_err_pid*
+.mvn/wrapper/maven-wrapper.jar
+dependency-reduced-pom.xml
+
+# ---------------- Spring Boot ----------------
+HELP.md
+build/
+out/
+bin/
+
+# ---------------- Node / Next.js ----------------
+node_modules/
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+.eslintcache
+.npm/
+.pnpm-store/
+yarn-error.log
+npm-debug.log*
+
+# ---------------- Flutter / Dart ----------------
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+**/ios/Flutter/App.framework
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/app.flx
+**/ios/Flutter/app.zip
+**/ios/Flutter/flutter_assets/
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/ServiceDefinitions.json
+**/ios/Runner/GeneratedPluginRegistrant.*
+**/ios/Pods/
+**/android/.gradle/
+**/android/app/debug
+**/android/app/profile
+**/android/app/release
+**/android/local.properties
+**/android/app/output-metadata.json
+**/android/captures/
+**/android/gradlew
+**/android/gradlew.bat
+**/android/gradle/
+
+# ---------------- Python ----------------
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.python-version
+*.egg-info/
+
+# ---------------- Terraform ----------------
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+
+# ---------------- Docker ----------------
+*.pid
+
+# ---------------- Logs ----------------
+*.log
+logs/
+
+# ---------------- Test outputs ----------------
+coverage/
+.nyc_output/
+*.lcov
+htmlcov/
+
+# ---------------- Postman ----------------
+postman/output/
+
+# ---------------- Misc ----------------
+*.tmp
+tmp/
+temp/
