@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 56" width="220" height="56" role="img" aria-label="VastuSetu">
+  <defs>
+    <linearGradient id="vs-mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D2691E"/>
+      <stop offset="100%" stop-color="#A85217"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <!-- Mark: an arch/bridge motif (setu = bridge in Sanskrit) -->
+    <path d="M6 38 Q 28 12 50 38" fill="none" stroke="url(#vs-mark)" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="28" cy="40" r="3" fill="#FFD700"/>
+    <line x1="14" y1="40" x2="42" y2="40" stroke="#363636" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <text x="62" y="38" font-family="'Lora', Georgia, serif" font-size="26" font-weight="600">
+    <tspan fill="#D2691E">Vastu</tspan><tspan fill="#363636">Setu</tspan>
+  </text>
+</svg>
