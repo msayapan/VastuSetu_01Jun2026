@@ -1,0 +1,79 @@
+name: Release — Website (ECR)
+
+on:
+  push:
+    tags:
+      - 'vweb-*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g. 1.0.0)'
+        required: false
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REGISTRY_BASE: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.ap-south-1.amazonaws.com
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-and-push:
+    name: Build & push website image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: v
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            VERSION="${GITHUB_REF#refs/tags/vweb-}"
+          else
+            VERSION="${{ inputs.version || 'latest' }}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install & build
+        working-directory: website
+        run: |
+          npm ci
+          npm run build
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GHA_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gha-website-release
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build & push image
+        uses: docker/build-push-action@v5
+        with:
+          context: website
+          file: website/Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: |
+            ${{ env.ECR_REGISTRY_BASE }}/vastusetu/website:${{ steps.v.outputs.version }}
+            ${{ env.ECR_REGISTRY_BASE }}/vastusetu/website:latest
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ secrets.WEBSITE_API_BASE_URL }}
+          cache-from: type=gha,scope=website
+          cache-to: type=gha,mode=max,scope=website
+          provenance: true
+          sbom: true
